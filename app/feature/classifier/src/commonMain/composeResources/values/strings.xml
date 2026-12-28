@@ -166,6 +166,12 @@
     </plurals>
     <string name="search_sort_label">Sort results</string>
     <string name="search_searching">Searching %1$d photos…</string>
+    <string name="search_waiting_smart">Smart search is still looking…</string>
+    <string name="search_waiting_server">Waiting for your server…</string>
+    <string name="search_waiting_both">Smart search and your server are still looking…</string>
+    <string name="search_unfinished_smart">Smart search didn’t finish</string>
+    <string name="search_unfinished_server">Your server didn’t answer</string>
+    <string name="search_unfinished_some">Some results may be missing</string>
     <string name="search_no_results_title">No matches for “%1$s”</string>
     <string name="search_no_results_body">Try a shorter or broader phrase, check the spelling, or search with a photo instead.</string>
     <string name="search_no_results_body_basic">Try a shorter or broader phrase, or check the spelling.</string>

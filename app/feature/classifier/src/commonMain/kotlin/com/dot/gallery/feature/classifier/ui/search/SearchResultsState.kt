@@ -10,6 +10,18 @@ import com.dot.gallery.domain.model.MediaState
 import com.dot.gallery.domain.model.UriMedia
 
 
+/** Who answers a search. Only [SmartSearch] and [Server] are slow enough to be waited for. */
+enum class SearchSourceKind {
+    /** Names, metadata, tags and recognized text already on the device. */
+    Library,
+
+    /** The on-device AI model. */
+    SmartSearch,
+
+    /** A connected cloud account or Handover server. */
+    Server,
+}
+
 /**
  * Snapshot of the search screen's result pipeline. Produced app-side by the
  * search ViewModel and consumed by [SearchContent].
@@ -19,11 +31,14 @@ data class SearchResultsState(
     val hasSearched: Boolean = false,
     val isSearching: Boolean = false,
     val isRelevanceSearch: Boolean = false,
-    val progress: Float = 0f,
     val results: MediaState<UriMedia> = MediaState(isLoading = false),
     val dateResults: MediaState<UriMedia>? = null,
     /** Text in photos: matches shown in their own section above [results], never inside it. */
     val textMatches: List<TextPhotoMatch> = emptyList(),
+    /** Sources still running. With [isSearching] false, [results] already holds what was found so far. */
+    val pending: Set<SearchSourceKind> = emptySet(),
+    /** Sources that broke; the others' results are still shown. */
+    val failed: Set<SearchSourceKind> = emptySet(),
 ) {
     /** What the viewer pages through when a result is opened: text matches first, then [results]. */
     val viewerResults: MediaState<UriMedia>

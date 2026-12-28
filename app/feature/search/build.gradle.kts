@@ -58,7 +58,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodel)
             implementation(libs.sketch.compose)
             implementation(libs.onnxruntime.android)
-            implementation(libs.fuzzywuzzy.kotlin)
         }
     }
 }

@@ -301,7 +301,11 @@ fun SearchContent(
                     SearchPhase.Searching -> SearchStateColumn(state.searchIndexerState) {
                         item(key = "search_loading") {
                             SearchLoadingState(
-                                status = stringResource(Res.string.search_searching, state.searchableMediaIds.size)
+                                // While the device itself is still being searched, that is the news.
+                                status = waitingLabel(searchResults.pending)
+                                    ?.takeIf { SearchSourceKind.Library !in searchResults.pending }
+                                    ?.let { stringResource(it) }
+                                    ?: stringResource(Res.string.search_searching, state.searchableMediaIds.size)
                             )
                         }
                         item(key = "search_skeleton") { SearchSkeletonGrid() }
@@ -348,6 +352,18 @@ fun SearchContent(
                                     otherCount = 0,
                                     onOpen = { actions.onOpenTextMatch(it.media.id) },
                                 )
+                            }
+                            item(key = "search_status") {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(Spacing.Medium),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SearchStatusPill(
+                                        pending = searchResults.pending,
+                                        failed = searchResults.failed,
+                                        onRetry = actions.onRetrySearch,
+                                    )
+                                }
                             }
                             if (tipsContent != null) {
                                 item(key = "help_tips") { tipsContent() }
@@ -1069,12 +1085,22 @@ private fun SearchResults(
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
         ) {
-            SearchResultsDock(
-                countLabel = pluralStringResource(Res.plurals.search_results_count, resultCount, resultCount),
-                showSort = isRelevanceSearch,
-                sortByRelevance = sortByRelevance,
-                onSortChange = { sortByRelevance = it },
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.Small),
+            ) {
+                SearchStatusPill(
+                    pending = searchResults.pending,
+                    failed = searchResults.failed,
+                    onRetry = actions.onRetrySearch,
+                )
+                SearchResultsDock(
+                    countLabel = pluralStringResource(Res.plurals.search_results_count, resultCount, resultCount),
+                    showSort = isRelevanceSearch,
+                    sortByRelevance = sortByRelevance,
+                    onSortChange = { sortByRelevance = it },
+                )
+            }
         }
     }
 }

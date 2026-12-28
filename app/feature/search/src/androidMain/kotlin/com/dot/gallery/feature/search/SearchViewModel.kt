@@ -1,17 +1,12 @@
 package com.dot.gallery.feature.search
 
 import android.content.Context
-import com.github.panpf.sketch.asBitmapOrNull
-import com.github.panpf.sketch.request.ImageRequest
 import com.dot.gallery.core.smart.VideoFrameSampler
-import com.github.panpf.sketch.sketch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dot.gallery.cloud.core.CloudUri
 import com.dot.gallery.cloud.data.repository.CloudRepository
 import com.dot.gallery.core.MediaDistributor
 import com.dot.gallery.core.Settings
-import com.dot.gallery.core.ml.ModelGroup
 import com.dot.gallery.core.ml.ModelStatus
 import com.dot.gallery.data.dao.SmartScanDao
 import com.dot.gallery.domain.model.LocationMedia
@@ -28,18 +23,15 @@ import com.dot.gallery.feature.help.domain.HelpSearchItem
 import com.dot.gallery.feature.help.domain.HelpTipMatch
 import com.dot.gallery.feature.help.search.HelpFuzzyMatcher
 import com.dot.gallery.feature.library.CategoryMedia
-import com.frosch2010.fuzzywuzzy_kotlin.FuzzySearch
-import com.frosch2010.fuzzywuzzy_kotlin.ToStringFunction
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,11 +45,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import com.dot.gallery.domain.model.UriMedia
 import com.dot.gallery.cloud.core.matches
-import com.dot.gallery.core.presentation.util.clear
 import com.dot.gallery.core.presentation.util.selectedMedia
 import com.dot.gallery.cloud.offline.OfflineModeManager
 import com.dot.gallery.core.ml.ModelManager
@@ -66,9 +56,7 @@ import com.dot.gallery.feature.classifier.ui.search.SearchHelper
 import com.dot.gallery.feature.classifier.ui.search.SearchIndexerState
 import com.dot.gallery.feature.classifier.ui.search.SearchMediaItem
 import com.dot.gallery.feature.classifier.ui.search.SearchResultsState
-import com.dot.gallery.feature.classifier.ui.search.TextPhotoMatch
-import com.dot.gallery.core.insight.ImageQuad
-import com.dot.gallery.core.ocr.domain.NormalizedQuad
+import com.dot.gallery.feature.classifier.ui.search.SearchSourceKind
 import com.dot.gallery.core.ocr.repository.OcrRepository
 import com.dot.gallery.core.logging.printWarn
 import com.dot.gallery.feature.classifier.ui.search.TypedSearchSuggestion
@@ -80,8 +68,6 @@ import com.dot.gallery.domain.util.isFavorite
 import com.dot.gallery.domain.uri.query
 import com.dot.gallery.feature.classifier.ui.search.deriveSearchIndexerState
 import com.dot.gallery.feature.classifier.ui.search.toReadableMimeType
-import com.dot.gallery.domain.util.cloudGroupKey
-import com.dot.gallery.data.entity.searchableText
 import com.dot.gallery.domain.util.mapMediaToItem
 import com.dot.gallery.domain.model.definedTimestamp
 import com.dot.gallery.domain.util.groupKey
@@ -104,8 +90,8 @@ import org.jetbrains.compose.resources.getString
 
 
 
-/** Typing debounce before running a text embedding for each keystroke burst. */
-private const val TEXT_EMBED_DEBOUNCE_MS = 350L
+/** A query such as "image/png" or "video/…" filters by file type. */
+private val MIME_TYPE_QUERY = Regex("^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&-^_.+*]*$")
 
 fun <T, K> reconcileSearchResults(
     previousResults: List<T>,
@@ -479,6 +465,10 @@ class SearchViewModel @Inject constructor(
         .map { state -> state.media.mapTo(hashSetOf()) { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    private val library: StateFlow<SearchLibrary> = allMedia
+        .map { SearchLibrary(it.media) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchLibrary(emptyList()))
+
     val searchResultsState: StateFlow<SearchResultsState> = combine(
         _searchResultsState,
         searchableMediaIds,
@@ -519,6 +509,25 @@ class SearchViewModel @Inject constructor(
             started = SharingStarted.Eagerly,
             initialValue = MediaMetadataState()
         )
+
+    /** Where a typed query is looked up. Add a [SearchSource] here to make more searchable. */
+    private val textSources: List<SearchSource<String>> = listOf(
+        MetadataSource { metadata.value.metadata },
+        TagSource(cloudRepository),
+        PhotoTextSource(ocrRepository),
+        NameSource,
+        SmartTextSource(searchHelper) { imageRecords.value },
+        ServerSmartSource(cloudRepository),
+        HandoverTextSource(remoteSearchProvider),
+        ServerTextSource(cloudRepository),
+    )
+
+    /** Where "more like this photo" is looked up. */
+    private val imageSources: List<SearchSource<UriMedia>> = listOf(
+        SmartImageSource(context, searchHelper, videoFrameSampler) { imageRecords.value },
+        ServerImageSource(cloudRepository),
+        HandoverImageSource(remoteSearchProvider),
+    )
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val searchIndexerState = smartScanDao.observeActiveRun()
@@ -574,12 +583,10 @@ class SearchViewModel @Inject constructor(
     }
 
     fun clearQuery() {
-        viewModelScope.launch {
-            searchJob?.cancel()
-            _query.tryEmit("")
-            _selectedImageMedia.tryEmit(null)
-            _searchResultsState.tryEmit(SearchResultsState())
-        }
+        searchJob?.cancel()
+        _query.value = ""
+        _selectedImageMedia.value = null
+        _searchResultsState.value = SearchResultsState()
     }
 
     fun setSelectedMedia(media: UriMedia) {
@@ -589,196 +596,132 @@ class SearchViewModel @Inject constructor(
     }
 
     fun restoreImageSearch(mediaId: Long) {
-        val media = allMedia.value.media.find { it.id == mediaId } ?: return
+        val media = library.value.byId[mediaId] ?: return
         _selectedImageMedia.value = media
         searchByImage(media)
     }
 
     fun clearSelectedMedia() {
+        searchJob?.cancel()
         _selectedImageMedia.value = null
-        _searchResultsState.tryEmit(SearchResultsState())
+        _searchResultsState.value = SearchResultsState()
     }
 
     fun searchByImage(media: UriMedia) {
-        searchJob?.cancel()
         _query.value = ""
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = true,
-                    progress = 0f,
-                    results = MediaState(isLoading = true)
-                )
-            )
-            try {
-                val uri = media.getUri()
-                // A cloud item can be delegated to its own server ("more like this") instead of
-                // needing the local CLIP model at all.
-                val allowRemoteSearch = Settings.SmartFeatures.providerSmartSearch(context).first() &&
-                    !offlineModeManager.effectiveOfflineNow
-                val remoteHits = CloudUri.parse(uri.toString())
-                    ?.takeIf { allowRemoteSearch }
-                    ?.let { ref ->
-                        cloudRepository.smartSearchByAsset(ref.providerType, ref.configId, ref.remoteId)
-                            .getOrNull()
-                            ?.mapNotNull { it as? UriMedia }
-                            ?.filterNot { it.id == media.id }
-                    }
-                // Handover "more like this" — the item must already be in the
-                // server index (indexed via sink=server|both during Smart Scan).
-                val handoverHits = if (allowRemoteSearch) {
-                    remoteSearchProvider.similarTo(media.id.toString())
-                } else null
+        launchSearch(Res.string.visual_search_failed) {
+            showResults(searchingState())
+            showHits(imageSources, media, Res.string.visual_search_failed)
+        }
+    }
 
-                if (remoteHits == null && handoverHits == null && !searchHelper.isAvailable) {
-                    _searchResultsState.tryEmit(
-                        SearchResultsState(
-                            hasSearched = true,
-                            isSearching = false,
-                            progress = 1f,
-                            results = MediaState(error = getString(Res.string.ai_models_not_installed), isLoading = false)
-                        )
-                    )
-                    return@launch
-                }
-                val localHits = if (searchHelper.isAvailable) {
-                    searchHelper.setupVisionSession().use { session ->
-                        // Bound to the engine that opened the session — a model switch
-                        // mid-flight can't leave this path inconsistent.
-                        val searchModel = session.model
-                        val mediaEmbedding = if (media.mimeType.startsWith("video/") && searchModel.supportsVideo) {
-                            // Videos get a real multi-frame embedding; fall back to a
-                            // poster-frame image embed when frames can't be decoded.
-                            val frames = videoFrameSampler.sampleFrames(uri)
-                            if (frames.isNotEmpty()) {
-                                try {
-                                    searchHelper.getVideoEmbedding(session, frames)
-                                } finally {
-                                    frames.forEach { it.recycle() }
-                                }
-                            } else null
-                        } else null
-                        val imageEmbedding = mediaEmbedding ?: run {
-                            val request = ImageRequest(
-                                context.applicationContext, uri.toString()
-                            ) {
-                                size(searchModel.visualSearchInputSize, searchModel.visualSearchInputSize)
-                            }
-                            val bitmap = context.sketch.execute(request).image?.asBitmapOrNull()
-                                ?: throw IllegalStateException("Sketch returned no bitmap for $uri")
-                            searchHelper.getImageEmbedding(session, bitmap)
-                        }
-                        val searchResultsPair = searchHelper.sortByCosineDistance(
-                            searchEmbedding = imageEmbedding,
-                            imageEmbeddingsList = imageRecords.value.map { it.embedding },
-                            imageIdxList = imageRecords.value.map { it.id }
-                        )
-                        val allMediaList = allMedia.value.media
-                        searchResultsPair.mapNotNull { (id, score) ->
-                            if (id == media.id) return@mapNotNull null
-                            val m = allMediaList.find { it.id == id }
-                            if (m != null) score to m else null
-                        }
-                    }
-                } else emptyList()
-                val results = mutableListOf<Pair<Float, UriMedia>>()
-                results.mergeWithHighestScore(localHits)
-                val resolvedRemote = remoteHits?.let { resolveRemoteHits(it, allMedia.value.media) }
-                resolvedRemote?.let { results.mergeWithHighestScore(rankedRemoteHits(it)) }
-                handoverHits?.let { hits ->
-                    val pool = allMedia.value.media
-                    results.mergeWithHighestScore(
-                        hits.mapNotNull { (id, score) ->
-                            if (id == media.id.toString()) return@mapNotNull null
-                            pool.find { it.id.toString() == id }?.let { score to it }
-                        }
-                    )
-                }
-                val remoteById = resolvedRemote?.associateBy { it.id }.orEmpty()
-                val (mediaState, dateMediaState) = mapRelevanceResults(
-                    currentlySearchable(results.map { it.second }, remoteById)
-                )
-                _searchResultsState.tryEmit(
-                    SearchResultsState(
-                        hasSearched = true,
-                        isSearching = false,
-                        isRelevanceSearch = true,
-                        progress = 1f,
-                        results = mediaState,
-                        dateResults = dateMediaState
-                    )
-                )
+    /** Replaces the running search with [block]; anything it throws shows [failedMessage]. */
+    private fun launchSearch(failedMessage: StringResource, block: suspend () -> Unit) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                block()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _searchResultsState.tryEmit(
-                    SearchResultsState(
-                        hasSearched = true,
-                        isSearching = false,
-                        progress = 1f,
-                        results = MediaState(
-                            error = getString(Res.string.visual_search_failed),
-                            isLoading = false,
-                        )
-                    )
-                )
+                printWarn("search", "Search failed", mapOf("error" to error.toString()))
+                showResults(errorState(failedMessage))
             }
         }
     }
 
-    /**
-     * Remote hits that are the provider's copy of a local file resolve to the local
-     * item: timeline grouping folds those copies into `cloudBackups`, so a hit kept
-     * under its own cloud id is absent from `media`/`searchableMediaIds` and would
-     * be filtered out of the result state entirely.
-     */
-    /**
-     * Library photos whose indexed text matches [query], in index rank order, each with the line to
-     * crop around and the words to highlight. Ids not in [pool] (deleted, ignored, vault) are dropped.
-     */
-    private suspend fun textPhotoMatches(query: String, pool: List<UriMedia>): List<TextPhotoMatch> {
-        val ids = runCatching { ocrRepository.search(query) }
-            .onFailure { printWarn("search.ocr", "Text index search failed", mapOf("error" to it.toString())) }
-            .getOrDefault(emptyList())
-        if (ids.isEmpty()) return emptyList()
-        val byId = pool.associateBy { it.id }
-        val regions = runCatching { ocrRepository.matchRegions(query, ids) }
-            .onFailure { printWarn("search.ocr", "Reading text matches failed", mapOf("error" to it.toString())) }
-            .getOrDefault(emptyMap())
-        return ids.mapNotNull { id ->
-            val media = byId[id] ?: return@mapNotNull null
-            val region = regions[id]
-            TextPhotoMatch(
-                media = media,
-                aspectRatio = region?.aspectRatio ?: 0f,
-                line = region?.line?.toImageQuad(),
-                words = region?.words.orEmpty().map { it.toImageQuad() },
-            )
+    /** Asks every available source and shows what is found as each one answers. */
+    private suspend fun <Q> showHits(sources: List<SearchSource<Q>>, query: Q, failedMessage: StringResource) {
+        val allowServers = Settings.SmartFeatures.providerSmartSearch(context).first() &&
+            !offlineModeManager.effectiveOfflineNow
+        val active = sources.filter { source ->
+            source.isAvailable && (allowServers || source.kind != SearchSourceKind.Server)
+        }
+        runSearch(active, query, library.value).collect { progress ->
+            showResults(progress.toResultsState(failedMessage))
         }
     }
 
-    private fun NormalizedQuad.toImageQuad() = ImageQuad(
-        topLeft.x, topLeft.y, topRight.x, topRight.y, bottomRight.x, bottomRight.y, bottomLeft.x, bottomLeft.y,
+    private suspend fun SearchProgress.toResultsState(failedMessage: StringResource): SearchResultsState {
+        // The library can change while a slow source runs.
+        val media = hits.ranked.mapNotNull { (_, media) -> library.value.byId[media.id] }
+        if (media.isEmpty() && hits.text.isEmpty()) {
+            if (pending.isNotEmpty()) return searchingState(pending)
+            if (!answered && failed.isEmpty()) return errorState(Res.string.ai_models_not_installed)
+            if (failed.isNotEmpty()) return errorState(failedMessage)
+        }
+        val (results, dateResults) = mapRelevanceResults(media)
+        return SearchResultsState(
+            hasSearched = true,
+            isRelevanceSearch = true,
+            results = results,
+            dateResults = dateResults,
+            textMatches = hits.text,
+            pending = pending,
+            failed = failed,
+        )
+    }
+
+    private fun searchingState(pending: Set<SearchSourceKind> = emptySet()) = SearchResultsState(
+        hasSearched = true,
+        isSearching = true,
+        results = MediaState(isLoading = true),
+        pending = pending,
     )
 
-    private fun resolveRemoteHits(
-        remoteHits: List<UriMedia>,
-        pool: List<UriMedia>
-    ): List<UriMedia> {
-        if (remoteHits.isEmpty()) return remoteHits
-        val localByGroupKey = HashMap<String, UriMedia>(pool.size)
-        for (item in pool) if (!item.isCloud) localByGroupKey.putIfAbsent(item.cloudGroupKey, item)
-        return remoteHits.map { localByGroupKey[it.cloudGroupKey] ?: it }
+    private suspend fun errorState(message: StringResource) = SearchResultsState(
+        hasSearched = true,
+        results = MediaState(error = getString(message), isLoading = false),
+    )
+
+    /** Publishes [state] unless the search that produced it has been replaced meanwhile. */
+    private suspend fun showResults(state: SearchResultsState) {
+        currentCoroutineContext().ensureActive()
+        _searchResultsState.value = state
     }
 
-    private fun currentlySearchable(
-        media: List<UriMedia>,
-        fallbackById: Map<Long, UriMedia> = emptyMap()
-    ): List<UriMedia> {
-        val currentMedia = allMedia.value.media.associateBy { it.id }
-        return media.mapNotNull { currentMedia[it.id] ?: fallbackById[it.id] }
+    private suspend fun showMedia(media: List<UriMedia>, groupSimilarMedia: Boolean = false) {
+        val results = mapResults(media, groupSimilarMedia = groupSimilarMedia)
+        showResults(SearchResultsState(hasSearched = true, results = results))
     }
+
+    /** Shows the searchable media [select] picks, with [label] as the visible query. */
+    private fun showFiltered(
+        label: String,
+        groupSimilarMedia: Boolean = false,
+        select: (List<UriMedia>) -> List<UriMedia>,
+    ) {
+        _query.value = label
+        launchSearch(Res.string.search_failed) { showMedia(select(library.value.media), groupSimilarMedia) }
+    }
+
+    private fun showFiltered(
+        label: StringResource,
+        groupSimilarMedia: Boolean = false,
+        select: (List<UriMedia>) -> List<UriMedia>,
+    ) {
+        launchSearch(Res.string.search_failed) {
+            _query.value = getString(label)
+            showMedia(select(library.value.media), groupSimilarMedia)
+        }
+    }
+
+    private suspend fun mapResults(
+        media: List<UriMedia>,
+        error: String = "",
+        groupSimilarMedia: Boolean = false,
+        cloudBackups: Map<Long, List<UriMedia>> = emptyMap(),
+        formats: Triple<String, String, String> = dateFormats.value,
+    ): MediaState<UriMedia> = mapMediaToItem(
+        data = media,
+        error = error,
+        albumId = -1L,
+        groupSimilarMedia = groupSimilarMedia,
+        cloudBackups = cloudBackups,
+        defaultDateFormat = formats.first,
+        extendedDateFormat = formats.second,
+        weeklyDateFormat = formats.third
+    )
 
     private suspend fun mapRelevanceResults(
         media: List<UriMedia>,
@@ -787,16 +730,7 @@ class SearchViewModel @Inject constructor(
         cloudBackups: Map<Long, List<UriMedia>> = emptyMap(),
         formats: Triple<String, String, String> = dateFormats.value,
     ): Pair<MediaState<UriMedia>, MediaState<UriMedia>> {
-        suspend fun map(data: List<UriMedia>) = mapMediaToItem(
-            data = data,
-            error = error,
-            albumId = -1L,
-            groupSimilarMedia = groupSimilarMedia,
-            cloudBackups = cloudBackups,
-            defaultDateFormat = formats.first,
-            extendedDateFormat = formats.second,
-            weeklyDateFormat = formats.third
-        )
+        suspend fun map(data: List<UriMedia>) = mapResults(data, error, groupSimilarMedia, cloudBackups, formats)
         return map(media) to map(dateOrderedSearchResults(media, UriMedia::definedTimestamp))
     }
 
@@ -825,7 +759,9 @@ class SearchViewModel @Inject constructor(
             return
         }
         if (_query.value.isEmpty() && selectedMedia == null) return
-        if (!resultsState.hasSearched || resultsState.isSearching) return
+        // A running search publishes fresh results itself; rebuilding the ones it has shown so far
+        // could overwrite its last update.
+        if (!resultsState.hasSearched || resultsState.isSearching || resultsState.pending.isNotEmpty()) return
 
         val updatedResults = reconcileSearchResults(
             previousResults = resultsState.results.media,
@@ -850,77 +786,29 @@ class SearchViewModel @Inject constructor(
                 )
             )
         } else {
-            val rebuiltResults = mapMediaToItem(
-                data = updatedResults,
+            val rebuiltResults = mapResults(
+                media = updatedResults,
                 error = resultsState.results.error,
-                albumId = -1L,
                 groupSimilarMedia = resultsState.results.mediaGroups.isNotEmpty(),
                 cloudBackups = cloudBackups,
-                defaultDateFormat = formats.first,
-                extendedDateFormat = formats.second,
-                weeklyDateFormat = formats.third,
+                formats = formats,
             ).copy(isLoading = false)
             _searchResultsState.emit(resultsState.copy(results = rebuiltResults))
         }
     }
 
     fun setMimeTypeQuery(mimeType: String, hideExplicitQuery: Boolean = false) {
-        if (hideExplicitQuery) {
-            _query.value = if (mimeType.startsWith("image")) "Images" else "Videos"
-        } else {
-            _query.value = mimeType
+        val label = when {
+            !hideExplicitQuery -> mimeType
+            mimeType.startsWith("image") -> "Images"
+            else -> "Videos"
         }
-        val searchQuery = if (mimeType.contains("/*")) {
-            mimeType.substringBefore("/*")
-        } else {
-            mimeType
-        }
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            val allMedia = allMedia.value.media
-            val filteredMedia = allMedia.filter { it.mimeType.startsWith(searchQuery) }
-            val mediaState = mapMediaToItem(
-                data = filteredMedia,
-                error = "",
-                albumId = -1L,
-                defaultDateFormat = dateFormats.value.first,
-                extendedDateFormat = dateFormats.value.second,
-                weeklyDateFormat = dateFormats.value.third
-            )
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = false,
-                    progress = 1f,
-                    results = mediaState
-                )
-            )
-        }
+        val prefix = mimeType.substringBefore("/*")
+        showFiltered(label) { media -> media.filter { it.mimeType.startsWith(prefix) } }
     }
 
     /** Shows the favourites among the searchable media, with [label] as the visible query. */
-    fun setFavoritesQuery(label: String) {
-        _query.value = label
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            val mediaState = mapMediaToItem(
-                data = allMedia.value.media.filter { it.isFavorite },
-                error = "",
-                albumId = -1L,
-                defaultDateFormat = dateFormats.value.first,
-                extendedDateFormat = dateFormats.value.second,
-                weeklyDateFormat = dateFormats.value.third
-            )
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = false,
-                    progress = 1f,
-                    results = mediaState
-                )
-            )
-        }
-    }
+    fun setFavoritesQuery(label: String) = showFiltered(label) { media -> media.filter { it.isFavorite } }
 
     /**
      * Search by metadata flag (night mode, panorama, photosphere, long exposure, motion photo).
@@ -928,310 +816,49 @@ class SearchViewModel @Inject constructor(
      */
     fun setMediaModeQuery(modeKey: String) {
         val spec = mediaModeSpecs.find { it.key == modeKey } ?: return
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            _query.value = getString(spec.labelRes)
-            val allMediaMap = allMedia.value.media.associateBy { it.id }
-            val matchingIds = metadata.value.metadata
-                .filter(spec.predicate)
-                .map { it.mediaId }
-                .toSet()
-            val filteredMedia = matchingIds.mapNotNull { allMediaMap[it] }
-            val mediaState = mapMediaToItem(
-                data = filteredMedia,
-                error = "",
-                albumId = -1L,
-                defaultDateFormat = dateFormats.value.first,
-                extendedDateFormat = dateFormats.value.second,
-                weeklyDateFormat = dateFormats.value.third
-            )
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = false,
-                    progress = 1f,
-                    results = mediaState
-                )
-            )
+        showFiltered(spec.labelRes) { media -> media.withMetadata(spec.predicate) }
+    }
+
+    /** Search by camera/lens: manufacturer and model as shown on the chip. */
+    fun setLensModelQuery(lensModel: String) = showFiltered(lensModel) { media ->
+        media.withMetadata {
+            "${it.manufacturerName.orEmpty()} ${it.modelName.orEmpty()}".trim().equals(lensModel, ignoreCase = true)
         }
     }
 
-    /**
-     * Search by camera/lens model name.
-     * Filters metadata by manufacturer + model match and returns associated media.
-     */
-    fun setLensModelQuery(lensModel: String) {
-        _query.value = lensModel
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            val allMediaMap = allMedia.value.media.associateBy { it.id }
-            val matchingIds = metadata.value.metadata
-                .filter {
-                    val full = "${it.manufacturerName.orEmpty()} ${it.modelName.orEmpty()}".trim()
-                    full.equals(lensModel, ignoreCase = true)
-                }
-                .map { it.mediaId }
-                .toSet()
-            val filteredMedia = matchingIds.mapNotNull { allMediaMap[it] }
-            val mediaState = mapMediaToItem(
-                data = filteredMedia,
-                error = "",
-                albumId = -1L,
-                defaultDateFormat = dateFormats.value.first,
-                extendedDateFormat = dateFormats.value.second,
-                weeklyDateFormat = dateFormats.value.third
-            )
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = false,
-                    progress = 1f,
-                    results = mediaState
-                )
-            )
-        }
+    private fun List<UriMedia>.withMetadata(predicate: (MediaMetadata) -> Boolean): List<UriMedia> {
+        val ids = metadata.value.metadata.filter(predicate).mapTo(HashSet()) { it.mediaId }
+        return filter { it.id in ids }
     }
 
-    /**
-     * Search by media group type (bursts, RAW+JPG pairs, edits).
-     * Groups all media by groupKey, classifies each group, and returns
-     * all media items that belong to groups of the specified type.
-     */
+    /** Search by media group type (bursts, RAW+JPG pairs, edits). */
     fun setGroupTypeQuery(groupTypeKey: String) {
         val spec = groupTypeSpecs.find { it.key == groupTypeKey } ?: return
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            _query.value = getString(spec.labelRes)
-            val groups = allMedia.value.media
-                .groupBy { it.groupKey }
+        showFiltered(spec.labelRes, groupSimilarMedia = true) { media ->
+            media.groupBy { it.groupKey }
                 .values
-                .filter { it.size > 1 }
-            val filteredMedia = groups
-                .filter { it.classifyGroupType() == spec.type }
+                .filter { it.size > 1 && it.classifyGroupType() == spec.type }
                 .flatten()
-            val mediaState = mapMediaToItem(
-                data = filteredMedia,
-                error = "",
-                albumId = -1L,
-                groupSimilarMedia = true,
-                defaultDateFormat = dateFormats.value.first,
-                extendedDateFormat = dateFormats.value.second,
-                weeklyDateFormat = dateFormats.value.third
-            )
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = false,
-                    progress = 1f,
-                    results = mediaState
-                )
-            )
         }
     }
 
+    /** Updates the field; [apply] also runs the search. */
     fun setQuery(query: String, apply: Boolean = true) {
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-            _query.tryEmit(query)
-            if (query.isEmpty() || !apply) {
-                _searchResultsState.tryEmit(SearchResultsState())
-                return@launch
-            }
-            val results = mutableListOf<Pair<Float, UriMedia>>()
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = true,
-                    progress = 0f,
-                    results = MediaState(isLoading = true)
-                )
-            )
-            val allMedia = allMedia.value.media
-
-            if (query.matches(Regex("^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&-^_.+*]*$"))) {
-                setMimeTypeQuery(query)
-                return@launch
-            }
-
-            val albumMatches = allMedia.filter {
+        if (apply && MIME_TYPE_QUERY.matches(query)) return setMimeTypeQuery(query)
+        // Set right away: the text field shows this value, so a late update would eat keystrokes.
+        _query.value = query
+        if (query.isEmpty() || !apply) {
+            searchJob?.cancel()
+            _searchResultsState.value = SearchResultsState()
+            return
+        }
+        launchSearch(Res.string.search_failed) {
+            showResults(searchingState())
+            // A query that names an album or a cloud folder shows just that album.
+            val album = library.value.media.filter {
                 matchesAlbumQuery(it.albumLabel, it.relativePath, it.isCloud, query)
             }
-            if (albumMatches.isNotEmpty()) {
-                // If the query matches an album label or a cloud folder, filter by that album
-                results.mergeWithHighestScore(
-                    albumMatches.map { 1f to it }
-                )
-                val mediaState = mapMediaToItem(
-                    data = currentlySearchable(results.map { it.second }),
-                    error = "",
-                    albumId = -1L,
-                    defaultDateFormat = dateFormats.value.first,
-                    extendedDateFormat = dateFormats.value.second,
-                    weeklyDateFormat = dateFormats.value.third
-                )
-                _searchResultsState.tryEmit(
-                    SearchResultsState(
-                        hasSearched = true,
-                        isSearching = false,
-                        progress = 1f,
-                        results = mediaState
-                    )
-                )
-                return@launch
-            }
-            // Delegate to connected servers that run their own ML (e.g. Immich CLIP
-            // search) while local inference runs, so remote hits overlap the local work.
-            val allowRemoteSearch = Settings.SmartFeatures.providerSmartSearch(context).first() &&
-                !offlineModeManager.effectiveOfflineNow
-            val remoteSearch = if (allowRemoteSearch) {
-                async { cloudRepository.smartSearch(query) }
-            } else null
-            // Handover server-side index — text embedding + cosine run remotely.
-            val handoverSearch = if (allowRemoteSearch) {
-                async { remoteSearchProvider.search(query) }
-            } else null
-            val remoteTextSearch = if (allowRemoteSearch) {
-                async { cloudRepository.textSearch(query) }
-            } else null
-            val metadataMatchIds = metadata.value.metadata
-                .filter { it.searchableText.contains(query, ignoreCase = true) }
-                .mapTo(HashSet()) { it.mediaId }
-            if (metadataMatchIds.isNotEmpty()) {
-                val filteredMedia = allMedia.filter { it.id in metadataMatchIds }
-                results.mergeWithHighestScore(
-                    filteredMedia.map { 1f to it }
-                )
-            }
-            // Text in photos: their own section, never merged into the results grid. Library only;
-            // the index never holds vault media.
-            val textMatches = textPhotoMatches(query, allMedia)
-            val textIds = textMatches.mapTo(HashSet()) { it.media.id }
-            // Server tags synced into Room (e.g. Immich tags) act as metadata matches.
-            val tagMediaIds = cloudRepository.findTagMediaIds(query).toHashSet()
-            if (tagMediaIds.isNotEmpty()) {
-                results.mergeWithHighestScore(
-                    allMedia.filter { it.id in tagMediaIds }.map { 1f to it }
-                )
-            }
-            if (searchHelper.isAvailable) {
-                // One backbone inference takes ~1s+ — far longer than a keystroke
-                // interval. Let typing settle first; a cancelled job skips the run
-                // entirely instead of queueing wasted inferences on the warm session.
-                delay(TEXT_EMBED_DEBOUNCE_MS)
-                ensureActive()
-                searchHelper.setupTextSession().use { session ->
-                    val textEmbedding = searchHelper.getTextEmbedding(session, query)
-                    val searchResultsPair = searchHelper.sortByCosineDistance(
-                        searchEmbedding = textEmbedding,
-                        imageEmbeddingsList = imageRecords.value.map { it.embedding },
-                        imageIdxList = imageRecords.value.map { it.id }
-                    )
-                    val searchResultsMedia = searchResultsPair.mapNotNull { (id, score) ->
-                        val media = allMedia.find { it.id == id }
-                        if (media != null) score to media else null
-                    }
-
-                    results.mergeWithHighestScore(searchResultsMedia)
-                    val (mediaState, dateMediaState) = mapRelevanceResults(
-                        currentlySearchable(results.map { it.second }.filterNot { it.id in textIds })
-                    )
-                    _searchResultsState.tryEmit(
-                        SearchResultsState(
-                            hasSearched = true,
-                            isSearching = false,
-                            isRelevanceSearch = true,
-                            progress = 0.5f,
-                            results = mediaState,
-                            dateResults = dateMediaState,
-                            textMatches = textMatches,
-                        )
-                    )
-                }
-            }
-            val fuzzySearchResults = allMedia.parseFuzzySearch(query)
-            results.mergeWithHighestScore(fuzzySearchResults)
-            val remoteHits = remoteSearch?.await()?.getOrNull()
-                ?.mapNotNull { it as? UriMedia }
-                .orEmpty()
-            val resolvedRemoteHits = resolveRemoteHits(remoteHits, allMedia)
-            results.mergeWithHighestScore(rankedRemoteHits(resolvedRemoteHits))
-            val handoverHits = handoverSearch?.await().orEmpty()
-            if (handoverHits.isNotEmpty()) {
-                results.mergeWithHighestScore(
-                    handoverHits.mapNotNull { (id, score) ->
-                        allMedia.find { it.id.toString() == id }?.let { score to it }
-                    }
-                )
-            }
-            // Server-recognized text (Immich OCR) under the same switch as server smart search.
-            val serverText = remoteTextSearch?.await()?.getOrNull()?.mapNotNull { it as? UriMedia }.orEmpty()
-            val allTextMatches = textMatches + resolveRemoteHits(serverText, allMedia)
-                .filterNot { it.id in textIds }
-                .distinctBy { it.id }
-                .map { TextPhotoMatch(media = it, fromServer = true) }
-            val allTextIds = allTextMatches.mapTo(HashSet()) { it.media.id }
-            val remoteById = resolvedRemoteHits.associateBy { it.id }
-            val mergedMedia = currentlySearchable(results.map { it.second }.filterNot { it.id in allTextIds }, remoteById)
-            val (mediaState, dateMediaState) = mapRelevanceResults(mergedMedia)
-            _searchResultsState.tryEmit(
-                SearchResultsState(
-                    hasSearched = true,
-                    isSearching = false,
-                    isRelevanceSearch = true,
-                    progress = 1f,
-                    results = mediaState,
-                    dateResults = dateMediaState,
-                    textMatches = allTextMatches,
-                )
-            )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                _searchResultsState.tryEmit(
-                    SearchResultsState(
-                        hasSearched = true,
-                        isSearching = false,
-                        progress = 1f,
-                        results = MediaState(
-                            error = getString(Res.string.search_failed),
-                            isLoading = false,
-                        )
-                    )
-                )
-            }
-        }
-
-    }
-
-    private fun MutableList<Pair<Float, UriMedia>>.mergeWithHighestScore(newList: List<Pair<Float, UriMedia>>) {
-        val merged = (this + newList)
-            .groupBy { it.second.id }
-            .map { (_, pairs) -> pairs.maxBy { it.first } }
-            .sortedByDescending { it.first }
-        clear()
-        addAll(merged)
-    }
-
-    private suspend fun <T> List<T>.parseFuzzySearch(query: String): List<Pair<Float, T>> {
-        return withContext(Dispatchers.IO) {
-            if (query.isEmpty())
-                return@withContext emptyList()
-
-            val matches = FuzzySearch.extractSorted(
-                query = query,
-                choices = this@parseFuzzySearch,
-                toStringFunction = object : ToStringFunction<T> {
-                    override fun apply(item: T): String {
-                        return item.toString()
-                    }
-                },
-                cutoff = 60
-            )
-            return@withContext matches.map { (it.score.toFloat() / 100f) to it.referent }
-                .ifEmpty { emptyList() }
+            if (album.isNotEmpty()) showMedia(album) else showHits(textSources, query, Res.string.search_failed)
         }
     }
-
-
 }
