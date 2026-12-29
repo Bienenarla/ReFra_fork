@@ -42,6 +42,13 @@ class SearchOverlayControllerTest {
     }
 
     @Test
+    fun aTipInSettingsSearchLeadsToPhotoSearch() {
+        controller.openSettings()
+        assertTrue(controller.openRoute(Screen.SearchScreen()))
+        assertEquals(SearchKind.Photos, controller.session?.kind)
+    }
+
+    @Test
     fun openingOnAnotherScreenStartsOver() {
         controller.openPhotos()
         entryId = "album"

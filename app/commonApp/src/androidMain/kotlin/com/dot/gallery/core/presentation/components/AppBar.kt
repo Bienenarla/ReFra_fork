@@ -96,6 +96,7 @@ import com.dot.gallery.ui.core.icons.Library
 import com.dot.gallery.ui.theme.ComponentSize
 import com.dot.gallery.ui.theme.Spacing
 import com.dot.gallery.core.LocalMediaSelector
+import com.dot.gallery.core.MediaSelector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dot.gallery.ui.theme.GalleryChrome
 import com.dot.gallery.core.ui.settings.rememberPreference
@@ -217,6 +218,8 @@ fun AppBarContainer(
     mediaOverlayPresent: Boolean = false,
     /** While search covers the content, the navigation leaves and the search button grows into it. */
     searchOpen: Boolean = false,
+    /** The selection on screen; search has its own. */
+    mediaSelector: MediaSelector = LocalMediaSelector.current,
     onOpenSearch: (inSettings: Boolean) -> Unit = {},
     onCloseSearch: () -> Unit = {},
     /** Drawn over the content and its navigation bars, but below [overlayContent]. */
@@ -532,7 +535,7 @@ fun AppBarContainer(
                         }
                         // Sits above whichever bottom chrome is showing: the floating dock, or the
                         // selection bar while a selection is active.
-                        val selectionActive by LocalMediaSelector.current.isSelectionActive
+                        val selectionActive by mediaSelector.isSelectionActive
                             .collectAsStateWithLifecycle()
                         val progressBottom by animateDpAsState(
                             targetValue = rememberBottomBarInset(paddingValues) + when {

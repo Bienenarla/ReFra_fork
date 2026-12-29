@@ -60,6 +60,7 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -772,8 +773,14 @@ fun <T : Media> BoxScope.SelectionSheet(
         }
         val owner = remember { Any() }
         DisposableEffect(railSelectionHost, isSelectionActive) {
-            if (isSelectionActive) railSelectionHost.publish(owner) { panel.value() }
-            else railSelectionHost.withdraw(owner)
+            if (isSelectionActive) {
+                railSelectionHost.publish(owner) {
+                    // The rail draws the panel outside of the page this selection belongs to.
+                    CompositionLocalProvider(LocalMediaSelector provides selector) { panel.value() }
+                }
+            } else {
+                railSelectionHost.withdraw(owner)
+            }
             onDispose { railSelectionHost.withdraw(owner) }
         }
     }

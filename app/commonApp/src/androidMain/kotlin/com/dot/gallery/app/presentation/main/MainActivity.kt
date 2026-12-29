@@ -360,6 +360,7 @@ class MainActivity : AppCompatActivity() {
                                                 mediaViewerOverlayController.route != null ||
                                                 mediaViewerOverlayController.retainedRoute != null,
                                             searchOpen = searchSession != null,
+                                            mediaSelector = searchSession?.selector ?: mediaSelector,
                                             onOpenSearch = { inSettings ->
                                                 if (inSettings) searchOverlay.openSettings()
                                                 else searchOverlay.openPhotos()

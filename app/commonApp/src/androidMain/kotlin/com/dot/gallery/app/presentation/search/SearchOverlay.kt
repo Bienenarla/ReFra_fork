@@ -24,8 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.dot.gallery.app.presentation.settings.SettingsSearch
 import com.dot.gallery.core.LocalMediaLayer
+import com.dot.gallery.core.LocalMediaSelector
 import com.dot.gallery.core.LocalPageSearch
 import com.dot.gallery.core.MediaLayer
+import com.dot.gallery.core.MediaSelector
+import com.dot.gallery.core.MediaSelectorImpl
 import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.core.presentation.util.Screen
 import com.dot.gallery.domain.model.MediaState
@@ -56,6 +59,9 @@ class SearchSession(
     val query: String,
 ) {
     val id: String = UUID.randomUUID().toString()
+
+    /** Photos picked in the results. The screen behind keeps its own selection and does not react. */
+    val selector: MediaSelector = MediaSelectorImpl()
 }
 
 /**
@@ -91,7 +97,7 @@ class SearchOverlayController(private val currentEntryId: () -> String?) {
     private fun open(kind: SearchKind, scope: SearchScope? = null, query: String = "") {
         val entryId = currentEntryId() ?: return
         // A second tap while search is still sliding in must not start it over.
-        if (query.isEmpty() && sessionOn(entryId) != null) return
+        if (query.isEmpty() && sessionOn(entryId)?.kind == kind) return
         session = SearchSession(entryId, kind, scope, query)
     }
 }
@@ -135,6 +141,7 @@ fun SearchOverlay(
         if (shown == null) return@AnimatedContent
         CompositionLocalProvider(
             LocalMediaLayer provides MediaLayer.Search,
+            LocalMediaSelector provides shown.selector,
             // The screen behind has its own blur source, which must not show through these bars.
             LocalHazeState provides rememberHazeState(),
         ) {
