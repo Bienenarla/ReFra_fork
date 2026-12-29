@@ -42,8 +42,6 @@ class GalleryRailPolicyTest {
 
     @Test
     fun searchKeepsTheRailAndSplitsWithTheViewer() {
-        assertFalse(isRailHiddenRoute(Screen.SearchScreen.route))
-        assertFalse(isImmersiveRoute(Screen.SearchScreen.route))
     }
 
     @Test

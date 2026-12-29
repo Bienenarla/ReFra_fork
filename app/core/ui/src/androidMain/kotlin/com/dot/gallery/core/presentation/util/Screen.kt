@@ -136,7 +136,6 @@ sealed class Screen(val route: String) {
     data object SettingsGesturesScreen : Screen("settings_gestures_screen")
     /** Legacy: the Navigation page was split up; the route only redirects to General now. */
     data object SettingsNavigationScreen : Screen("settings_navigation_screen")
-    data object SettingsSearchScreen : Screen("settings_search_screen")
     data object SettingsSecurityScreen : Screen("settings_security_screen")
     data object SettingsBackupScreen : Screen("settings_backup_screen")
     data object DeveloperScreen : Screen("developer_screen")
@@ -236,7 +235,12 @@ sealed class Screen(val route: String) {
 
     data object DateFormatScreen : Screen("date_format_screen")
 
-    data object SearchScreen : Screen("search_screen")
+    /** Not a destination: navigating here opens the search overlay on the current screen. */
+    data object SearchScreen : Screen("search_screen") {
+
+        /** Opens search with [text] already searched. */
+        fun query(text: String) = "$route?query=${Uri.encode(text)}"
+    }
 
     data object MetadataViewScreen : Screen("metadata_view_screen") {
 

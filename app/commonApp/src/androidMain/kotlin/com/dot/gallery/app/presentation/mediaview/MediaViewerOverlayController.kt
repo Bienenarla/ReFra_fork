@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import com.dot.gallery.core.MediaLayer
 import com.dot.gallery.core.MediaViewerOverlaySignals
 import com.dot.gallery.core.presentation.util.Screen
 import com.dot.gallery.cloud.ui.archive.CloudArchiveScreen
@@ -25,7 +26,6 @@ import com.dot.gallery.app.presentation.collection.CollectionViewScreen
 import com.dot.gallery.app.presentation.favorites.FavoriteScreen
 import com.dot.gallery.app.presentation.location.LocationTimelineScreen
 import com.dot.gallery.app.presentation.privatefolder.PrivateFolderScreen
-import com.dot.gallery.app.presentation.search.SearchScreen
 import com.dot.gallery.feature.vault.privatefolder.PrivateFolderViewModel
 import com.dot.gallery.core.Constants.Target.TARGET_FAVORITES
 import com.dot.gallery.core.Constants.Target.TARGET_TRASH
@@ -59,9 +59,14 @@ class MediaViewerOverlayController : MediaViewerOverlaySignals {
     override val visible: Boolean
         get() = route != null
 
-    fun open(route: String): Boolean {
+    override var layer by mutableStateOf(MediaLayer.Screen)
+        private set
+
+    /** Shows the viewer for [route]; [layer] is where the tapped photo sits, and it returns there. */
+    fun open(route: String, layer: MediaLayer = MediaLayer.Screen): Boolean {
         if (!isMediaViewerRoute(route)) return false
         this.route = route
+        this.layer = layer
         retainedRoute = route
         currentMediaId = mediaViewerRouteMediaId(route)
         openCount++
@@ -88,8 +93,12 @@ fun rememberMediaViewerOverlayController(): MediaViewerOverlayController =
 
 internal fun isMediaViewerRoute(route: String): Boolean =
     route.substringBefore('?').let { path ->
-        path == Screen.MediaViewScreen.route || path == "${Screen.MediaViewScreen.route}_search"
+        path == Screen.MediaViewScreen.route || isSearchResultRoute(path)
     }
+
+/** Whether the viewer [route] shows a photo tapped in the search results. */
+internal fun isSearchResultRoute(route: String): Boolean =
+    route.substringBefore('?') == "${Screen.MediaViewScreen.route}_search"
 
 internal fun mediaViewerRouteMediaId(route: String): Long =
     route.substringAfter("mediaId=", missingDelimiterValue = "")
@@ -97,7 +106,11 @@ internal fun mediaViewerRouteMediaId(route: String): Long =
         .toLongOrNull()
         ?: -1L
 
-internal fun canPresentMediaViewerOverlay(route: String, originRoute: String?): Boolean {
+internal fun canPresentMediaViewerOverlay(
+    route: String,
+    originRoute: String?,
+    searchOpen: Boolean = false,
+): Boolean {
     if (!isMediaViewerRoute(route) || originRoute == null) return false
     val originPath = originRoute.substringBefore('?')
     if (originPath.startsWith(Screen.MediaViewScreen.route)) return false
@@ -110,7 +123,7 @@ internal fun canPresentMediaViewerOverlay(route: String, originRoute: String?): 
         args.target == TARGET_FAVORITES -> originPath == Screen.FavoriteScreen.route
         args.target == TARGET_TRASH -> originPath == Screen.TrashedScreen.route
         args.target == "cloud_archive" -> originPath == Screen.CloudArchiveScreen.route
-        args.path.endsWith("_search") -> originPath == Screen.SearchScreen.route
+        isSearchResultRoute(args.path) -> searchOpen
         args.category != null || args.categoryId != null ->
             originPath.contains("category")
         args.collectionId != null -> originPath == Screen.CollectionViewScreen.route

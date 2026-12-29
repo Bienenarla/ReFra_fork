@@ -1,6 +1,7 @@
 package com.dot.gallery.app.presentation.mediaview
 
 import com.dot.gallery.core.mediaViewerExitSteps
+import com.dot.gallery.core.MediaLayer
 import com.dot.gallery.core.presentation.util.Screen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -92,6 +93,23 @@ class MediaViewerOverlayControllerTest {
         assertFalse(canPresentMediaViewerOverlay(albumRoute, Screen.TimelineScreen.route))
         assertFalse(canPresentMediaViewerOverlay(favoriteRoute, Screen.TimelineScreen.route))
         assertFalse(canPresentMediaViewerOverlay(timelineRoute, Screen.MediaViewScreen.idAndAlbum()))
+    }
+
+    @Test
+    fun searchResultsOpenOverSearchAndStayOnItsLayer() {
+        val result = Screen.MediaViewScreen.idAndQuery(id = 1L)
+        assertTrue(canPresentMediaViewerOverlay(result, Screen.FavoriteScreen.route, searchOpen = true))
+        assertFalse(canPresentMediaViewerOverlay(result, Screen.FavoriteScreen.route, searchOpen = false))
+
+        val controller = MediaViewerOverlayController()
+        assertTrue(controller.open(result, MediaLayer.Search))
+        assertEquals(MediaLayer.Search, controller.layer)
+        // The flight back into the results still runs after the viewer is dismissed.
+        controller.dismiss()
+        assertEquals(MediaLayer.Search, controller.layer)
+
+        assertTrue(controller.open(Screen.MediaViewScreen.idAndAlbum(id = 1L, albumId = -1L)))
+        assertEquals(MediaLayer.Screen, controller.layer)
     }
 
     @Test

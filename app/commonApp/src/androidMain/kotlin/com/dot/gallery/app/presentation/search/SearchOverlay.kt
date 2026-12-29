@@ -1,0 +1,160 @@
+/*
+ * SPDX-FileCopyrightText: 2026 IacobIacob01
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.dot.gallery.app.presentation.search
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.dot.gallery.app.presentation.settings.SettingsSearch
+import com.dot.gallery.core.LocalMediaLayer
+import com.dot.gallery.core.LocalPageSearch
+import com.dot.gallery.core.MediaLayer
+import com.dot.gallery.core.presentation.util.LocalHazeState
+import com.dot.gallery.core.presentation.util.Screen
+import com.dot.gallery.domain.model.MediaState
+import com.dot.gallery.domain.model.UriMedia
+import com.dot.gallery.feature.search.SearchScope
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.flow.Flow
+import java.net.URLDecoder
+import java.util.UUID
+
+/*
+ * Search is one overlay above every screen, not a destination of its own.
+ *
+ * - Give a screen its own search: wrap it in [ProvideSearch].
+ * - Open search from anywhere: navigate to `Screen.SearchScreen()`, or use [LocalSearchOverlay].
+ * - Make something new searchable: add a `SearchSource` to the list in `SearchViewModel`.
+ * - Add a search that does not show photos: add a [SearchKind] and its content in [SearchOverlay].
+ */
+
+/** What an opened search looks through. */
+enum class SearchKind { Photos, Settings }
+
+/** One opened search. It belongs to the screen, [entryId], that it was opened on. */
+class SearchSession(
+    val entryId: String,
+    val kind: SearchKind,
+    val scope: SearchScope?,
+    val query: String,
+) {
+    val id: String = UUID.randomUUID().toString()
+}
+
+/**
+ * Opens and closes the search overlay. A search stays with the screen it was opened on: opening an
+ * album from it hides it, and going back shows it again as it was. [currentEntryId] is the back
+ * stack entry on screen.
+ */
+@Stable
+class SearchOverlayController(private val currentEntryId: () -> String?) {
+    var session by mutableStateOf<SearchSession?>(null)
+        private set
+
+    /** The search to show while the back stack entry [entryId] is on screen. */
+    fun sessionOn(entryId: String?): SearchSession? = session?.takeIf { it.entryId == entryId }
+
+    /** Searches all photos, or only those in [scope]; a [query] is searched right away. */
+    fun openPhotos(scope: SearchScope? = null, query: String = "") = open(SearchKind.Photos, scope, query)
+
+    fun openSettings() = open(SearchKind.Settings)
+
+    /** Opens search for a [Screen.SearchScreen] route; false for any other route. */
+    fun openRoute(route: String): Boolean {
+        if (route.substringBefore('?') != Screen.SearchScreen.route) return false
+        val query = route.substringAfter("query=", missingDelimiterValue = "")
+        openPhotos(query = URLDecoder.decode(query, "UTF-8"))
+        return true
+    }
+
+    fun close() {
+        session = null
+    }
+
+    private fun open(kind: SearchKind, scope: SearchScope? = null, query: String = "") {
+        val entryId = currentEntryId() ?: return
+        // A second tap while search is still sliding in must not start it over.
+        if (query.isEmpty() && sessionOn(entryId) != null) return
+        session = SearchSession(entryId, kind, scope, query)
+    }
+}
+
+val LocalSearchOverlay = staticCompositionLocalOf<SearchOverlayController?> { null }
+
+/**
+ * Gives a screen its own search over [media]: its top bar gets a Search button, and results come
+ * only from these photos until the user removes the "Only in [label]" chip.
+ */
+@Composable
+fun ProvideSearch(label: String, media: Flow<MediaState<UriMedia>>, content: @Composable () -> Unit) {
+    val overlay = LocalSearchOverlay.current
+    val open = remember(overlay, label, media) {
+        overlay?.let { { it.openPhotos(SearchScope(label, media)) } }
+    }
+    CompositionLocalProvider(LocalPageSearch provides open, content = content)
+}
+
+/** Draws the [session]'s search over everything below it, and nothing while it is null. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun SearchOverlay(
+    session: SearchSession?,
+    controller: SearchOverlayController,
+    isScrolling: MutableState<Boolean>,
+    sharedTransitionScope: SharedTransitionScope,
+) {
+    // Keeps scroll positions and typed text while another screen covers the search.
+    val savedState = rememberSaveableStateHolder()
+    val openId = controller.session?.id
+    DisposableEffect(openId) {
+        onDispose { if (openId != null) savedState.removeState(openId) }
+    }
+
+    AnimatedContent(
+        targetState = session,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "searchOverlay",
+    ) { shown ->
+        if (shown == null) return@AnimatedContent
+        CompositionLocalProvider(
+            LocalMediaLayer provides MediaLayer.Search,
+            // The screen behind has its own blur source, which must not show through these bars.
+            LocalHazeState provides rememberHazeState(),
+        ) {
+            savedState.SaveableStateProvider(shown.id) {
+                when (shown.kind) {
+                    SearchKind.Photos -> PhotoSearch(
+                        session = shown,
+                        onClose = controller::close,
+                        isScrolling = isScrolling,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = this@AnimatedContent,
+                    )
+
+                    SearchKind.Settings -> SettingsSearch(
+                        onClose = controller::close,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = this@AnimatedContent,
+                    )
+                }
+            }
+        }
+    }
+}

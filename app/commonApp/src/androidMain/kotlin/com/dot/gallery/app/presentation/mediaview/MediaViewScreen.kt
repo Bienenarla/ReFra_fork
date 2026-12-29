@@ -294,6 +294,7 @@ import com.dot.gallery.core.ui.mediaview.VisualSearchTarget
 import com.dot.gallery.core.presentation.components.util.swipe
 import com.dot.gallery.core.ViewerExitVisual
 import com.dot.gallery.core.ViewerDismissBridge
+import com.dot.gallery.core.LocalMediaLayer
 import com.dot.gallery.core.LocalMediaViewerNavigate
 import com.dot.gallery.domain.util.isCloud
 import com.dot.gallery.domain.util.isEncrypted
@@ -321,7 +322,6 @@ import com.dot.gallery.core.ui.util.rememberedDerivedState
 import com.dot.gallery.core.ui.mediaview.tintIcon
 import com.dot.gallery.core.rememberMediaViewerNavigate
 import com.dot.gallery.injection.injectViewModel
-import com.dot.gallery.feature.search.SearchViewModel
 import com.dot.gallery.feature.viewer.slideshowDwellMillis
 import com.dot.gallery.core.ui.mediaview.resolveVisualSearchTarget
 import com.dot.gallery.core.ui.mediaview.needsVisualSearchConvert
@@ -1019,6 +1019,7 @@ fun <T : Media> MediaViewScreen(
         val distributor = LocalMediaDistributor.current
         val dismissViewer = { onDismissRequest?.invoke() ?: eventHandler.navigateUp() }
         val navigateFromViewer = rememberMediaViewerNavigate()
+        val mediaLayer = LocalMediaLayer.current
         val context = LocalContext.current
         val rotateFailedText = stringResource(Res.string.rotate_failed)
         val visualSearchFailedText = stringResource(Res.string.visual_search_failed)
@@ -1374,7 +1375,7 @@ fun <T : Media> MediaViewScreen(
                         ?.takeIf { entrySelection.found }
                 }.first { it != null }
             } ?: return@LaunchedEffect
-            val enterKey = MediaSharedElementKey.MediaKey(enterMedia.id)
+            val enterKey = MediaSharedElementKey.MediaKey(enterMedia.id, mediaLayer)
             val cell = b.cellBounds[enterKey]?.takeUnless { it.isEmpty } ?: return@LaunchedEffect
             viewerDismissState.runEnterFlight(enterKey, enterMedia, cell)
             snapshotFlow { animatedContentScope.transition.isRunning }.first { !it }
@@ -1772,7 +1773,7 @@ fun <T : Media> MediaViewScreen(
                 viewerDismissState.onPredictiveBack(
                     events = events,
                     elementKey = pagerItems.getOrNull(currentPage)?.id?.let {
-                        MediaSharedElementKey.MediaKey(it)
+                        MediaSharedElementKey.MediaKey(it, mediaLayer)
                     },
                     media = currentMedia,
                 ) {
@@ -2200,7 +2201,7 @@ fun <T : Media> MediaViewScreen(
                     scrim = backgroundColor.copy(alpha = dismissAlpha),
                     media = currentMedia?.takeUnless {
                         viewerDismissState.isDismissedVisualHidden(
-                            MediaSharedElementKey.MediaKey(it.id)
+                            MediaSharedElementKey.MediaKey(it.id, mediaLayer)
                         )
                     },
                 )
@@ -2287,7 +2288,7 @@ fun <T : Media> MediaViewScreen(
                                                 // member) — arm that same key or the suppression
                                                 // misses the element.
                                                 pagerItems.getOrNull(currentPage)?.id?.let {
-                                                    MediaSharedElementKey.MediaKey(it)
+                                                    MediaSharedElementKey.MediaKey(it, mediaLayer)
                                                 },
                                                 currentMedia,
                                             )
@@ -2489,7 +2490,7 @@ fun <T : Media> MediaViewScreen(
                                                 dismissedVisualHidden =
                                                     viewerDismissState.isDismissedVisualHidden(
                                                         MediaSharedElementKey.MediaKey(
-                                                            sharedElementMedia.id
+                                                            sharedElementMedia.id, mediaLayer
                                                         )
                                                     ),
                                             )
@@ -2526,7 +2527,7 @@ fun <T : Media> MediaViewScreen(
                                     // through the retained exit the real cell is already back on screen.
                                     alpha = if (sharedElementMedia != null &&
                                         viewerDismissState.isDismissedVisualHidden(
-                                            MediaSharedElementKey.MediaKey(sharedElementMedia.id)
+                                            MediaSharedElementKey.MediaKey(sharedElementMedia.id, mediaLayer)
                                         )
                                     ) 0f else 1f
                                 },
@@ -3558,7 +3559,6 @@ fun <T : Media> MediaViewScreen(
                 if (textController != null && viewerInteractive && !isCutoutActive && !slideshowActive) {
                     // Videos and unsupported formats get no chip, not even Read text.
                     val textMedia = currentMedia?.takeIf(::insightSupported)
-                    val searchViewModel = injectViewModel<SearchViewModel> { searchViewModel }
                     TextInsightChrome(
                         controller = textController,
                         holder = textSelection,
@@ -3572,8 +3572,7 @@ fun <T : Media> MediaViewScreen(
                         sheetCollapsed = sheetState.currentDetent == imageOnlyDetent,
                         onSearch = { text ->
                             // Search opens with the selected words already searched.
-                            searchViewModel.setQuery(text.replace('\n', ' ').trim(), apply = true)
-                            navigateFromViewer(Screen.SearchScreen.route)
+                            navigateFromViewer(Screen.SearchScreen.query(text.replace('\n', ' ').trim()))
                         },
                     )
                 } else if (ocrRuntime != null && ocrSwitchedOn && viewerInteractive && showViewerChrome &&

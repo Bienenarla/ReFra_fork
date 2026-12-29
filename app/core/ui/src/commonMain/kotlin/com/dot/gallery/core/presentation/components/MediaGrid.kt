@@ -53,6 +53,7 @@ import com.dot.gallery.domain.model.Media
 import com.dot.gallery.domain.model.MediaItem
 import com.dot.gallery.data.model.MediaMetadataState
 import com.dot.gallery.domain.model.MediaState
+import com.dot.gallery.core.LocalMediaLayer
 import com.dot.gallery.core.LocalMediaViewerOverlayController
 import com.dot.gallery.core.LocalViewerDismissBridge
 import com.dot.gallery.core.presentation.util.photoGridDragHandler
@@ -321,7 +322,8 @@ private fun <T : Media> GridPinchZoomScope.MediaGridContentWithHeaders(
         }
         val mediaViewerOverlay = LocalMediaViewerOverlayController.current
         val dismissBridge = LocalViewerDismissBridge.current
-        val returnMediaId = mediaViewerOverlay?.currentMediaId ?: -1L
+        val mediaLayer = LocalMediaLayer.current
+        val returnMediaId = mediaViewerOverlay?.takeIf { it.layer == mediaLayer }?.currentMediaId ?: -1L
         LaunchedEffect(
             mediaViewerOverlay?.visible,
             dismissBridge != null,
@@ -545,7 +547,8 @@ private fun <T : Media> GridPinchZoomScope.MediaGridContent(
     }
     val mediaViewerOverlay = LocalMediaViewerOverlayController.current
     val dismissBridge = LocalViewerDismissBridge.current
-    val returnMediaId = mediaViewerOverlay?.currentMediaId ?: -1L
+    val mediaLayer = LocalMediaLayer.current
+    val returnMediaId = mediaViewerOverlay?.takeIf { it.layer == mediaLayer }?.currentMediaId ?: -1L
     LaunchedEffect(
         mediaViewerOverlay?.visible,
         dismissBridge != null,

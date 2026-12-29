@@ -7,11 +7,8 @@ package com.dot.gallery.core
 
 import com.dot.gallery.core.presentation.components.classicSearchSlot
 import com.dot.gallery.core.presentation.components.routeShownByBar
-import com.dot.gallery.core.presentation.components.searchActionFor
 import com.dot.gallery.core.presentation.util.Screen
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The classic navbar and rail must offer Search like the floating chrome does (issue 1392). */
@@ -36,32 +33,15 @@ class ClassicNavigationSearchTest {
     }
 
     @Test
-    fun searchActionIsOfferedOnPrimaryScreens() {
-        var opened = false
-        val action = searchActionFor(Screen.TimelineScreen.route) { opened = true }
-        assertNotNull(action)
-        action!!.invoke()
-        assertEquals(true, opened)
-        assertNotNull(searchActionFor(Screen.LibraryScreen()) {})
-        assertNotNull(searchActionFor(null) {})
-    }
-
-    @Test
-    fun searchActionHidesOnTheSearchScreen() {
-        assertNull(searchActionFor(Screen.SearchScreen()) {})
-    }
-
-    @Test
-    fun leavingBarKeepsSearchAndSelectionWhileOpeningSearch() {
-        // Issue 1451: the bar slides out because the route became Search; it must keep showing
-        // the route it had, or the Search item vanishes and the selection jumps mid-exit.
+    fun leavingBarKeepsItsSelection() {
+        // Issue 1451: the bar slides out because the route changed; it must keep showing the
+        // route it had, or the selection jumps mid-exit.
         val shown = routeShownByBar(
             shownRoute = Screen.TimelineScreen.route,
-            currentRoute = Screen.SearchScreen(),
+            currentRoute = Screen.SettingsScreen(),
             leaving = true,
         )
         assertEquals(Screen.TimelineScreen.route, shown)
-        assertNotNull(searchActionFor(shown) {})
     }
 
     @Test

@@ -64,8 +64,12 @@ import com.dot.gallery.core.util.SetupMediaProviders
 import com.dot.gallery.domain.model.UIEvent
 import com.dot.gallery.domain.util.EventHandler
 import com.dot.gallery.core.LocalMediaViewerOverlayController
+import com.dot.gallery.core.MediaLayer
 import com.dot.gallery.app.presentation.mediaview.MediaViewerOverlayHost
 import com.dot.gallery.app.presentation.mediaview.canPresentMediaViewerOverlay
+import com.dot.gallery.app.presentation.search.LocalSearchOverlay
+import com.dot.gallery.app.presentation.search.SearchOverlay
+import com.dot.gallery.app.presentation.search.SearchOverlayController
 import com.dot.gallery.app.presentation.mediaview.rememberMediaViewerOverlayController
 import com.dot.gallery.app.presentation.storycards.StoryViewerScreen
 import com.dot.gallery.feature.timeline.storycards.StoryViewerSnapshot
@@ -212,6 +216,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         val navBackStackEntry by navController.currentBackStackEntryAsState()
+                        val searchOverlay = remember {
+                            SearchOverlayController { navController.currentBackStackEntry?.id }
+                        }
+                        val searchSession = searchOverlay.sessionOn(navBackStackEntry?.id)
                         val isStoryViewerRoute = navBackStackEntry?.destination?.route
                             ?.contains(Screen.StoryViewerScreen.route) == true
                         val storyViewerOverlayVisible = storyViewerSnapshot != null && !isStoryViewerRoute
@@ -228,11 +236,19 @@ class MainActivity : AppCompatActivity() {
                         LaunchedEffect(eventHandler, navController, mediaViewerOverlayController) {
                             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                                 val navigateAction: (String) -> Unit = { route ->
-                                    if (
+                                    val searchOpen =
+                                        searchOverlay.sessionOn(navController.currentBackStackEntry?.id) != null
+                                    if (searchOverlay.openRoute(route)) {
+                                        mediaViewerOverlayController.dismiss()
+                                    } else if (
                                         canPresentMediaViewerOverlay(
                                             route = route,
                                             originRoute = navController.currentDestination?.route,
-                                        ) && mediaViewerOverlayController.open(route)
+                                            searchOpen = searchOpen,
+                                        ) && mediaViewerOverlayController.open(
+                                            route = route,
+                                            layer = if (searchOpen) MediaLayer.Search else MediaLayer.Screen,
+                                        )
                                     ) {
                                         retainedStoryViewerSnapshot.value = null
                                     } else {
@@ -316,6 +332,7 @@ class MainActivity : AppCompatActivity() {
                             LocalHazeState provides hazeState,
                             LocalScrollToTop provides scrollToTopController,
                             LocalMediaViewerOverlayController provides mediaViewerOverlayController,
+                            LocalSearchOverlay provides searchOverlay,
                             LocalHazeBlurStyle provides HazeMaterials.regular(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ).then { blurEnabled(allowBlur) },
@@ -342,6 +359,20 @@ class MainActivity : AppCompatActivity() {
                                                 retainedStoryViewerSnapshot.value != null ||
                                                 mediaViewerOverlayController.route != null ||
                                                 mediaViewerOverlayController.retainedRoute != null,
+                                            searchOpen = searchSession != null,
+                                            onOpenSearch = { inSettings ->
+                                                if (inSettings) searchOverlay.openSettings()
+                                                else searchOverlay.openPhotos()
+                                            },
+                                            onCloseSearch = searchOverlay::close,
+                                            searchContent = { sharedTransitionScope ->
+                                                SearchOverlay(
+                                                    session = searchSession,
+                                                    controller = searchOverlay,
+                                                    isScrolling = isScrolling,
+                                                    sharedTransitionScope = sharedTransitionScope,
+                                                )
+                                            },
                                             overlayContent = { sharedTransitionScope, animatedVisibilityScope, dismissBridge ->
                                                 // One call site per overlay content type so the
                                                 // composition (and each viewer's ViewerDismissState)

@@ -68,6 +68,8 @@ import com.dot.gallery.core.ui.settings.LocalSettingsStore
 import com.dot.gallery.docs.LocalDocsGallerySession
 import com.dot.gallery.docs.LocalDocsNavigator
 import com.dot.gallery.core.presentation.components.FilterKind
+import com.dot.gallery.core.presentation.components.SearchSheet
+import com.dot.gallery.core.presentation.util.sharedSearchBounds
 import com.dot.gallery.ui.core.icons.Albums
 
 /**
@@ -252,7 +254,7 @@ fun DocsTimelineFiltersScene(state: String?) {
 }
 
 /**
- * Real search screen over the demo library — filename filtering is done in
+ * Real search overlay over the demo library — filename filtering is done in
  * memory so typing in the live preview changes results without a model index.
  */
 @Composable
@@ -275,62 +277,70 @@ fun DocsSearchScene(state: String?) {
         if (query.isBlank()) emptyList()
         else media.filter { it.label.contains(query, ignoreCase = true) }
     }
+    // The screen search was opened on, dimmed behind the sheet until there are results.
+    DocsTimelineScene(null)
     DocsSharedScopes { sts, acs ->
-        SearchContent(
-            state = SearchState(
-                query = query,
-                searchResults = SearchResultsState(
-                    hasSearched = query.isNotBlank(),
-                    isSearching = false,
-                    results = DocsGalleryData.mediaStateFor(results),
-                ),
-                isModelAvailable = true,
-                searchableMediaIds = media.mapTo(HashSet()) { it.id },
-                topCategories = listOf(
-                    CategoryCarouselItem(
-                        id = 1,
-                        name = "Nature",
-                        mediaCount = media.count { it.albumLabel == "Camera" },
-                        thumbnailMedia = media.first { it.id == 1L },
+        SearchSheet(
+            expanded = query.isNotBlank(),
+            onDismiss = {},
+            modifier = Modifier.sharedSearchBounds(sts, acs),
+        ) {
+            SearchContent(
+                state = SearchState(
+                    query = query,
+                    searchResults = SearchResultsState(
+                        hasSearched = query.isNotBlank(),
+                        isSearching = false,
+                        results = DocsGalleryData.mediaStateFor(results),
                     ),
-                    CategoryCarouselItem(
-                        id = 2,
-                        name = "Space",
-                        mediaCount = media.count { it.label.startsWith("Earth") },
-                        thumbnailMedia = media.first { it.id == 5L },
+                    isModelAvailable = true,
+                    searchableMediaIds = media.mapTo(HashSet()) { it.id },
+                    topCategories = listOf(
+                        CategoryCarouselItem(
+                            id = 1,
+                            name = "Nature",
+                            mediaCount = media.count { it.albumLabel == "Camera" },
+                            thumbnailMedia = media.first { it.id == 1L },
+                        ),
+                        CategoryCarouselItem(
+                            id = 2,
+                            name = "Space",
+                            mediaCount = media.count { it.label.startsWith("Earth") },
+                            thumbnailMedia = media.first { it.id == 5L },
+                        ),
                     ),
                 ),
-            ),
-            actions = SearchActions(
-                onBack = {},
-                onClearQuery = { query = "" },
-                onQueryChange = { q, _ -> query = q },
-                onSubmitSearch = { q -> query = q },
-                onRestoreImageSearch = {},
-                onRemoveHistory = {},
-                onRemoveImageHistory = {},
-                onImageSelected = {},
-                onClearSelectedMedia = {},
-                onMimeTypeFilter = { _, _ -> },
-                onLensModelFilter = {},
-                onMediaModeFilter = {},
-                onGroupTypeFilter = {},
-                onRetrySearch = {},
-                onOpenCategory = {},
-                onOpenLocation = { _, _, _, _ -> },
-                onOpenMedia = {},
-                onOpenSearchResult = {},
-            ),
-            isScrolling = remember { mutableStateOf(false) },
-            sharedTransitionScope = sts,
-            animatedContentScope = acs,
-            lastCellIndex = rememberSaveable {
-                mutableIntStateOf(Constants.cellsList.indexOf(GridCells.Fixed(3)))
-            },
-            lastMosaicCellIndex = rememberSaveable {
-                mutableIntStateOf(Constants.mosaicColumnsList.indexOf(4).coerceAtLeast(0))
-            },
-        )
+                actions = SearchActions(
+                    onBack = {},
+                    onClearQuery = { query = "" },
+                    onQueryChange = { q, _ -> query = q },
+                    onSubmitSearch = { q -> query = q },
+                    onRestoreImageSearch = {},
+                    onRemoveHistory = {},
+                    onRemoveImageHistory = {},
+                    onImageSelected = {},
+                    onClearSelectedMedia = {},
+                    onMimeTypeFilter = { _, _ -> },
+                    onLensModelFilter = {},
+                    onMediaModeFilter = {},
+                    onGroupTypeFilter = {},
+                    onRetrySearch = {},
+                    onOpenCategory = {},
+                    onOpenLocation = { _, _, _, _ -> },
+                    onOpenMedia = {},
+                    onOpenSearchResult = {},
+                ),
+                isScrolling = remember { mutableStateOf(false) },
+                sharedTransitionScope = sts,
+                animatedContentScope = acs,
+                lastCellIndex = rememberSaveable {
+                    mutableIntStateOf(Constants.cellsList.indexOf(GridCells.Fixed(3)))
+                },
+                lastMosaicCellIndex = rememberSaveable {
+                    mutableIntStateOf(Constants.mosaicColumnsList.indexOf(4).coerceAtLeast(0))
+                },
+            )
+        }
     }
 }
 

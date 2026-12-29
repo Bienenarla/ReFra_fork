@@ -16,6 +16,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 interface MediaViewerOverlaySignals {
     val visible: Boolean
     val currentMediaId: Long
+
+    /** The layer the viewer was opened from; grids on the other one stay where they are. */
+    val layer: MediaLayer get() = MediaLayer.Screen
 }
 
 val LocalMediaViewerOverlayController = staticCompositionLocalOf<MediaViewerOverlaySignals?> { null }

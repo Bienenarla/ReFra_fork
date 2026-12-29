@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,18 +49,19 @@ import com.dot.gallery.core.Settings.Misc.rememberGridSize
 import com.dot.gallery.core.Settings.Misc.rememberMosaicGridSize
 import com.dot.gallery.core.SettingsEntity
 import com.dot.gallery.core.navigate
-import com.dot.gallery.core.navigateUp
 import com.dot.gallery.core.presentation.components.SelectionSheet
 import com.dot.gallery.core.ui.components.SettingsItem
 import com.dot.gallery.feature.classifier.ui.components.CategoryCarouselItem
 import com.dot.gallery.feature.classifier.ui.search.SearchActions
 import com.dot.gallery.feature.classifier.ui.search.SearchContent
 import com.dot.gallery.feature.classifier.ui.search.SearchState
+import com.dot.gallery.feature.classifier.ui.search.searchPhase
 import com.dot.gallery.feature.help.domain.HelpSearchItem
 import com.dot.gallery.core.presentation.util.Screen
 import com.dot.gallery.feature.help.toScreenRoute
 import com.dot.gallery.feature.search.SearchViewModel
 import com.dot.gallery.feature.viewer.insight.TextSearchHighlight
+import com.dot.gallery.injection.injectViewModel
 import com.dot.gallery.domain.uri.query
 import com.dot.gallery.generated.resources.Res
 import com.dot.gallery.generated.resources.help_search_see_all
@@ -70,18 +72,25 @@ import com.dot.gallery.generated.resources.help_tips_section_title
 
 
 /**
- * App shell for `:feature:classifier`'s [SearchContent] — collects the
- * [SearchViewModel] state, wires routes through `Screen`, and supplies the
- * "Help" block (kept app-side: it depends on `:feature:help` types).
+ * Photos in the search overlay: the app shell for `:feature:classifier`'s [SearchContent].
+ * Starts the [session] in the [SearchViewModel], collects its state, wires routes through
+ * `Screen`, and supplies the "Help" block (kept app-side: it depends on `:feature:help` types).
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun SearchScreen(
+fun PhotoSearch(
+    session: SearchSession,
+    onClose: () -> Unit,
     isScrolling: MutableState<Boolean>,
     sharedTransitionScope: SharedTransitionScope,
     animatedContentScope: AnimatedContentScope,
-    viewModel: SearchViewModel,
+    viewModel: SearchViewModel = injectViewModel<SearchViewModel> { searchViewModel },
 ) {
+    LaunchedEffect(session) { viewModel.start(session, session.scope, session.query) }
+    val runningSession by viewModel.session.collectAsStateWithLifecycle()
+    // For its first frame the view model still holds the search before this one.
+    if (runningSession !== session) return
+
     val eventHandler = LocalEventHandler.current
     val searchResults by viewModel.searchResultsState.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -97,105 +106,117 @@ fun SearchScreen(
     val topMediaModes by viewModel.topMediaModes.collectAsStateWithLifecycle()
     val topGroupTypes by viewModel.topGroupTypes.collectAsStateWithLifecycle()
     val typedSuggestions by viewModel.typedSuggestions.collectAsStateWithLifecycle()
+    val scope by viewModel.scope.collectAsStateWithLifecycle()
+    // Categories, places, albums and help lead out of a scope, so they show only without one.
+    val everywhere = scope == null
 
-    SearchContent(
-        state = SearchState(
-            query = query,
-            searchResults = searchResults,
-            selectedImageMedia = selectedImageMedia,
-            isModelAvailable = isModelAvailable,
-            searchableMediaIds = searchableMediaIds,
-            searchIndexerState = searchIndexerState,
-            topCategories = topCategories.map { categoryMedia ->
-                CategoryCarouselItem(
-                    id = categoryMedia.category.id,
-                    name = categoryMedia.category.name,
-                    mediaCount = categoryMedia.category.mediaCount,
-                    thumbnailMedia = categoryMedia.thumbnailMedia,
-                )
-            },
-            topLocations = topLocations,
-            topMimeTypes = topMimeTypes,
-            topLensModels = topLensModels,
-            topMediaModes = topMediaModes,
-            topGroupTypes = topGroupTypes,
-            typedSuggestions = typedSuggestions,
-        ),
-        actions = SearchActions(
-            onBack = { eventHandler.navigateUp() },
-            onClearQuery = viewModel::clearQuery,
-            onQueryChange = viewModel::setQuery,
-            onSubmitSearch = { newQuery ->
-                viewModel.setQuery(newQuery, apply = true)
-                viewModel.addHistory(newQuery)
-            },
-            onRestoreImageSearch = viewModel::restoreImageSearch,
-            onRemoveHistory = viewModel::removeHistory,
-            onRemoveImageHistory = viewModel::removeImageHistory,
-            onImageSelected = viewModel::setSelectedMedia,
-            onClearSelectedMedia = viewModel::clearSelectedMedia,
-            onMimeTypeFilter = viewModel::setMimeTypeQuery,
-            onLensModelFilter = viewModel::setLensModelQuery,
-            onMediaModeFilter = viewModel::setMediaModeQuery,
-            onGroupTypeFilter = viewModel::setGroupTypeQuery,
-            onRetrySearch = viewModel::retrySearch,
-            onOpenCategory = { categoryId ->
-                eventHandler.navigate(Screen.CategoryViewScreen.categoryId(categoryId))
-            },
-            onOpenLocation = { city, country, latitude, longitude ->
-                eventHandler.navigate(
-                    Screen.LocationTimelineScreen.location(
-                        gpsLocationNameCity = city,
-                        gpsLocationNameCountry = country,
-                        latitude = latitude,
-                        longitude = longitude,
-                    )
-                )
-            },
-            onOpenMedia = { mediaId ->
-                eventHandler.navigate(Screen.MediaViewScreen.idAndAlbum(mediaId, -1L))
-            },
-            onOpenSearchResult = { mediaId ->
-                TextSearchHighlight.query = null
-                eventHandler.navigate(Screen.MediaViewScreen.idAndQuery(mediaId))
-            },
-            onOpenTextMatch = { mediaId ->
-                TextSearchHighlight.query = query
-                eventHandler.navigate(Screen.MediaViewScreen.idAndQuery(mediaId))
-            },
-            onClearHistory = viewModel::clearHistory,
-            onOpenAlbum = { albumId, label ->
-                eventHandler.navigate(Screen.AlbumViewScreen.album(albumId, label))
-            },
-            onFavoritesFilter = viewModel::setFavoritesQuery,
-            onSetUpSmartSearch = {
-                eventHandler.navigate(Screen.IntelligenceFeatureScreen.feature("SMART_SEARCH"))
-            },
-            onSeeAllCategories = { eventHandler.navigate(Screen.CategoriesScreen()) },
-            onSeeAllPlaces = { eventHandler.navigate(Screen.LocationsScreen()) },
-        ),
-        isScrolling = isScrolling,
+    AppSearchSheet(
+        expanded = searchPhase(searchResults, query).fillsScreen,
+        onClose = onClose,
         sharedTransitionScope = sharedTransitionScope,
-        animatedContentScope = animatedContentScope,
-        tipsContent = if (tipResults.isEmpty()) null else {
-            {
-                HelpTipsSearchSection(
-                    tips = tipResults,
-                    onTipClick = { tip -> tip.route?.let { eventHandler.navigate(it.toScreenRoute()) } },
-                    onSeeAll = { eventHandler.navigate(Screen.HelpScreen()) }
+        animatedVisibilityScope = animatedContentScope,
+    ) { close ->
+        SearchContent(
+            state = SearchState(
+                query = query,
+                scope = scope?.label,
+                searchResults = searchResults,
+                selectedImageMedia = selectedImageMedia,
+                isModelAvailable = isModelAvailable,
+                searchableMediaIds = searchableMediaIds,
+                searchIndexerState = searchIndexerState,
+                topCategories = topCategories.takeIf { everywhere }.orEmpty().map { categoryMedia ->
+                    CategoryCarouselItem(
+                        id = categoryMedia.category.id,
+                        name = categoryMedia.category.name,
+                        mediaCount = categoryMedia.category.mediaCount,
+                        thumbnailMedia = categoryMedia.thumbnailMedia,
+                    )
+                },
+                topLocations = topLocations.takeIf { everywhere }.orEmpty(),
+                topMimeTypes = topMimeTypes,
+                topLensModels = topLensModels,
+                topMediaModes = topMediaModes,
+                topGroupTypes = topGroupTypes,
+                typedSuggestions = typedSuggestions.takeIf { everywhere }.orEmpty(),
+            ),
+            actions = SearchActions(
+                onBack = close,
+                onClearQuery = viewModel::clearQuery,
+                onQueryChange = viewModel::setQuery,
+                onSubmitSearch = { newQuery ->
+                    viewModel.setQuery(newQuery, apply = true)
+                    viewModel.addHistory(newQuery)
+                },
+                onRestoreImageSearch = viewModel::restoreImageSearch,
+                onRemoveHistory = viewModel::removeHistory,
+                onRemoveImageHistory = viewModel::removeImageHistory,
+                onImageSelected = viewModel::setSelectedMedia,
+                onClearSelectedMedia = viewModel::clearSelectedMedia,
+                onMimeTypeFilter = viewModel::setMimeTypeQuery,
+                onLensModelFilter = viewModel::setLensModelQuery,
+                onMediaModeFilter = viewModel::setMediaModeQuery,
+                onGroupTypeFilter = viewModel::setGroupTypeQuery,
+                onRetrySearch = viewModel::retrySearch,
+                onOpenCategory = { categoryId ->
+                    eventHandler.navigate(Screen.CategoryViewScreen.categoryId(categoryId))
+                },
+                onOpenLocation = { city, country, latitude, longitude ->
+                    eventHandler.navigate(
+                        Screen.LocationTimelineScreen.location(
+                            gpsLocationNameCity = city,
+                            gpsLocationNameCountry = country,
+                            latitude = latitude,
+                            longitude = longitude,
+                        )
+                    )
+                },
+                onOpenMedia = { mediaId ->
+                    eventHandler.navigate(Screen.MediaViewScreen.idAndAlbum(mediaId, -1L))
+                },
+                onOpenSearchResult = { mediaId ->
+                    TextSearchHighlight.query = null
+                    eventHandler.navigate(Screen.MediaViewScreen.idAndQuery(mediaId))
+                },
+                onOpenTextMatch = { mediaId ->
+                    TextSearchHighlight.query = query
+                    eventHandler.navigate(Screen.MediaViewScreen.idAndQuery(mediaId))
+                },
+                onSearchEverywhere = viewModel::searchEverywhere,
+                onClearHistory = viewModel::clearHistory,
+                onOpenAlbum = { albumId, label ->
+                    eventHandler.navigate(Screen.AlbumViewScreen.album(albumId, label))
+                },
+                onFavoritesFilter = viewModel::setFavoritesQuery,
+                onSetUpSmartSearch = {
+                    eventHandler.navigate(Screen.IntelligenceFeatureScreen.feature("SMART_SEARCH"))
+                },
+                onSeeAllCategories = { eventHandler.navigate(Screen.CategoriesScreen()) },
+                onSeeAllPlaces = { eventHandler.navigate(Screen.LocationsScreen()) },
+            ),
+            isScrolling = isScrolling,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedContentScope = animatedContentScope,
+            tipsContent = if (!everywhere || tipResults.isEmpty()) null else {
+                {
+                    HelpTipsSearchSection(
+                        tips = tipResults,
+                        onTipClick = { tip -> tip.route?.let { eventHandler.navigate(it.toScreenRoute()) } },
+                        onSeeAll = { eventHandler.navigate(Screen.HelpScreen()) }
+                    )
+                }
+            },
+            selectionSheetContent = { allMedia, selectedMediaList ->
+                SelectionSheet(
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    allMedia = allMedia,
+                    selectedMedia = selectedMediaList
                 )
-            }
-        },
-        selectionSheetContent = { allMedia, selectedMediaList ->
-            SelectionSheet(
-                modifier = Modifier.align(Alignment.BottomEnd),
-                allMedia = allMedia,
-                selectedMedia = selectedMediaList
-            )
-        },
-        lastCellIndex = rememberGridSize(),
-        lastMosaicCellIndex = rememberMosaicGridSize(),
-    )
+            },
+            lastCellIndex = rememberGridSize(),
+            lastMosaicCellIndex = rememberMosaicGridSize(),
+        )
+    }
 }
 
 /**

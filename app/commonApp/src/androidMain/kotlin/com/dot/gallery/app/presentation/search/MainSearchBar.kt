@@ -15,7 +15,7 @@ import com.dot.gallery.core.presentation.components.MainSearchBar as SharedMainS
 
 /**
  * App-side shim over the `:core:ui` [SharedMainSearchBar] — keeps the legacy signature while
- * wiring the search-route navigation through the app's `Screen` table.
+ * opening the search overlay through the app's `Screen` table.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable

@@ -103,7 +103,7 @@ import com.dot.gallery.app.presentation.duplicates.DuplicateSettingsScreen
 import com.dot.gallery.app.presentation.library.LibraryScreen
 import com.dot.gallery.app.presentation.location.LocationTimelineScreen
 import com.dot.gallery.app.presentation.monthhighlights.MonthHighlightsScreen
-import com.dot.gallery.app.presentation.search.SearchScreen
+import com.dot.gallery.app.presentation.search.ProvideSearch
 import com.dot.gallery.app.presentation.settings.SettingsScreen
 import com.dot.gallery.app.presentation.settings.subsettings.ColorPaletteScreen
 import com.dot.gallery.app.presentation.settings.subsettings.SettingsGeneralScreen
@@ -202,6 +202,7 @@ import com.dot.gallery.generated.resources.Res
 import com.dot.gallery.generated.resources.action_cancel
 import com.dot.gallery.generated.resources.app_name
 import com.dot.gallery.generated.resources.biometric_authentication
+import com.dot.gallery.generated.resources.favorites
 import com.dot.gallery.generated.resources.lock_album
 import com.dot.gallery.generated.resources.lock_album_disclaimer
 import com.dot.gallery.generated.resources.unlock_album_biometric_subtitle
@@ -381,14 +382,16 @@ fun NavigationComp(
             ) {
                 val favoritesMediaState =
                     navViewModel.favoriteMediaState.collectAsStateWithLifecycle()
-                FavoriteScreen(
-                    paddingValues = paddingValues,
-                    mediaState = favoritesMediaState,
-                    metadataState = metadataState(),
-                    clearSelection = selector::clearSelection,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = this
-                )
+                ProvideSearch(stringResource(Res.string.favorites), navViewModel.favoriteMediaState) {
+                    FavoriteScreen(
+                        paddingValues = paddingValues,
+                        mediaState = favoritesMediaState,
+                        metadataState = metadataState(),
+                        clearSelection = selector::clearSelection,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = this
+                    )
+                }
             }
             composable(
                 route = Screen.LibraryScreen()
@@ -712,19 +715,21 @@ fun NavigationComp(
                     StartupTracer.trace("AlbumTimeline.initialState(album=$argumentAlbumId,loading=${albumInitialSnapshot.isLoading},items=${albumInitialSnapshot.media.size})") {}
                 }
                 val albumMediaState = albumViewModel.mediaState.collectAsStateWithLifecycle()
-                AlbumTimelineScreen(
-                    albumId = argumentAlbumId,
-                    albumName = argumentAlbumName,
-                    paddingValues = paddingValues,
-                    albumMediaState = albumMediaState,
-                    metadataState = metadataState(),
-                    onAlbumClick = { album ->
-                        navController.navigate(Screen.AlbumViewScreen.album(album.id, album.label))
-                    },
-                    isScrolling = isScrolling,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = this
-                )
+                ProvideSearch(argumentAlbumName, albumViewModel.mediaState) {
+                    AlbumTimelineScreen(
+                        albumId = argumentAlbumId,
+                        albumName = argumentAlbumName,
+                        paddingValues = paddingValues,
+                        albumMediaState = albumMediaState,
+                        metadataState = metadataState(),
+                        onAlbumClick = { album ->
+                            navController.navigate(Screen.AlbumViewScreen.album(album.id, album.label))
+                        },
+                        isScrolling = isScrolling,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = this
+                    )
+                }
             }
             composable(
                 route = Screen.AlbumGroupViewScreen.groupId(),
@@ -1287,20 +1292,23 @@ fun NavigationComp(
                     collections.find { it.collection.id == collectionId }?.collection?.label ?: ""
                 }
 
-                CollectionViewScreen(
-                    collectionId = collectionId,
-                    collectionName = collectionName,
-                    paddingValues = paddingValues,
-                    isScrolling = isScrolling,
-                    metadataState = metadataState(),
-                    onEditAlbums = {
-                        eventHandler.navigate(
-                            Screen.CollectionAlbumSelectorScreen.collectionId(collectionId)
-                        )
-                    },
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = this
-                )
+                val collectionMedia = remember(collectionId) { distributor.collectionMediaFlow(collectionId) }
+                ProvideSearch(collectionName, collectionMedia) {
+                    CollectionViewScreen(
+                        collectionId = collectionId,
+                        collectionName = collectionName,
+                        paddingValues = paddingValues,
+                        isScrolling = isScrolling,
+                        metadataState = metadataState(),
+                        onEditAlbums = {
+                            eventHandler.navigate(
+                                Screen.CollectionAlbumSelectorScreen.collectionId(collectionId)
+                            )
+                        },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = this
+                    )
+                }
             }
 
             composable(
@@ -1495,9 +1503,6 @@ fun NavigationComp(
                         popUpTo(Screen.SettingsNavigationScreen()) { inclusive = true }
                     }
                 }
-            }
-            composable(Screen.SettingsSearchScreen()) {
-                com.dot.gallery.app.presentation.settings.SettingsSearchScreen()
             }
             composable(Screen.SettingsSecurityScreen()) {
                 SettingsSecurityScreen()
@@ -1863,15 +1868,6 @@ fun NavigationComp(
                 OfflineModeScreen()
             }
 
-            composable(Screen.SearchScreen()) {
-                SearchScreen(
-                    viewModel = searchViewModel(),
-                    isScrolling = isScrolling,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = this
-                )
-            }
-
             composable(Screen.HelpScreen()) {
                 HelpScreen()
             }
@@ -1964,19 +1960,21 @@ fun NavigationComp(
                 val mediaState = locationsViewModel.mediaState.collectAsStateWithLifecycle()
                 val latestGeoMedia by locationsViewModel.latestGeoMedia.collectAsStateWithLifecycle()
 
-                LocationTimelineScreen(
-                    gpsLocationNameCity = gpsLocationNameCity,
-                    gpsLocationNameCountry = gpsLocationNameCountry,
-                    latitude = latitude,
-                    longitude = longitude,
-                    mediaState = mediaState,
-                    latestGeoMedia = latestGeoMedia,
-                    metadataState = metadataState(),
-                    paddingValues = paddingValues,
-                    isScrolling = isScrolling,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = this
-                )
+                ProvideSearch(gpsLocationNameCity.ifBlank { gpsLocationNameCountry }, locationsViewModel.mediaState) {
+                    LocationTimelineScreen(
+                        gpsLocationNameCity = gpsLocationNameCity,
+                        gpsLocationNameCountry = gpsLocationNameCountry,
+                        latitude = latitude,
+                        longitude = longitude,
+                        mediaState = mediaState,
+                        latestGeoMedia = latestGeoMedia,
+                        metadataState = metadataState(),
+                        paddingValues = paddingValues,
+                        isScrolling = isScrolling,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = this
+                    )
+                }
             }
 
             composable(

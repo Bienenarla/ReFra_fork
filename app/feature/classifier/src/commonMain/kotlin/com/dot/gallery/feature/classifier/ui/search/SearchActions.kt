@@ -49,6 +49,8 @@ data class SearchActions(
     val onOpenMedia: (mediaId: Long) -> Unit,
     /** Open a search result in the viewer (`idAndQuery(id)`). */
     val onOpenSearchResult: (mediaId: Long) -> Unit,
+    /** Leave [SearchState.scope] and search everything (`searchEverywhere`). */
+    val onSearchEverywhere: () -> Unit = {},
     /** Remove every search history entry. */
     val onClearHistory: () -> Unit = {},
     /** Open an album suggested while typing. */

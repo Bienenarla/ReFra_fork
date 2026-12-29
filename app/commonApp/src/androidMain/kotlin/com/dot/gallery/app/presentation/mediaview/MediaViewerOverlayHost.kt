@@ -5,6 +5,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -14,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import com.dot.gallery.core.LocalMediaDistributor
+import com.dot.gallery.core.LocalMediaLayer
 import com.dot.gallery.domain.model.AlbumState
 import com.dot.gallery.domain.model.Media
 import com.dot.gallery.data.model.MediaMetadataState
@@ -159,7 +161,7 @@ fun MediaViewerOverlayHost(
                 dismissBridge = dismissBridge,
             )
         }
-        args.path.endsWith("_search") -> {
+        isSearchResultRoute(args.path) -> {
             val searchState = injectViewModel<SearchViewModel> {searchViewModel}
                 .searchResultsState.collectAsStateWithLifecycle()
             val mediaState = rememberUpdatedState(searchState.value.viewerResults)
@@ -322,23 +324,25 @@ private fun <T : Media> OverlayMediaViewer(
     animatedVisibilityScope: AnimatedVisibilityScope,
     dismissBridge: ViewerDismissBridge,
 ) {
-    MediaViewScreenRoute(
-        toggleRotate = toggleRotate,
-        paddingValues = paddingValues,
-        mediaId = args.mediaId,
-        target = args.target,
-        mediaState = mediaState,
-        metadataState = metadataState,
-        albumsState = albumsState,
-        vaultState = vaultState,
-        slideshow = args.slideshow,
-        allowBlur = allowBlur,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedContentScope = animatedVisibilityScope,
-        onDismissRequest = controller::dismiss,
-        onCurrentMediaChange = controller::updateCurrentMedia,
-        viewerSessionKey = controller.openCount,
-        viewerEntryKey = controller.entryKey,
-        dismissBridge = dismissBridge,
-    )
+    CompositionLocalProvider(LocalMediaLayer provides controller.layer) {
+        MediaViewScreenRoute(
+            toggleRotate = toggleRotate,
+            paddingValues = paddingValues,
+            mediaId = args.mediaId,
+            target = args.target,
+            mediaState = mediaState,
+            metadataState = metadataState,
+            albumsState = albumsState,
+            vaultState = vaultState,
+            slideshow = args.slideshow,
+            allowBlur = allowBlur,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedContentScope = animatedVisibilityScope,
+            onDismissRequest = controller::dismiss,
+            onCurrentMediaChange = controller::updateCurrentMedia,
+            viewerSessionKey = controller.openCount,
+            viewerEntryKey = controller.entryKey,
+            dismissBridge = dismissBridge,
+        )
+    }
 }

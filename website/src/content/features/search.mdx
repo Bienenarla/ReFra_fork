@@ -10,7 +10,7 @@ scenes: [search-library]
 order: 1
 ---
 
-The Search button beside the floating navigation dock opens the search screen from Timeline or Library. The button expands into the search screen and returns when you go back. Search handles two kinds of query: plain text matching file names and descriptions, and descriptive AI search like "sunset at the beach" once the AI models are installed.
+Search opens on top of the screen you are on. The Search button beside the floating navigation dock grows into a sheet with the search bar and suggestions, while the screen behind it stays visible. The sheet fills the screen once there is something to show. Tap beside it or go back to close it. Search handles two kinds of query: plain text matching file names and descriptions, and descriptive AI search like "sunset at the beach" once the AI models are installed.
 
 ## Search by text
 
@@ -26,6 +26,12 @@ Matches already on the phone show first. If Smart search or a connected server i
 
 Descriptive matching needs a search engine installed; see [AI models](/ReFra/features/ai-models). Under the EmbeddingGemma 2 engine the index covers both photos and videos, so a text query like "a dog running" can surface video clips too. CLIP indexes images only. While the index is still being built the screen shows "Updating Smart Search" with progress and a time estimate; results improve as it completes.
 
+## Search one page only
+
+Albums, collections, Favorites, places, people, and categories have their own **Search** button in the top bar. It looks only through the photos on that page, and a chip under the search bar names it, such as **Only in Holiday**. Tap the chip to run the same search on everything.
+
+The trash, the private folder, and the cloud archive have no search of their own.
+
 ## Search by image
 
 1. Tap **Search by image**.
@@ -37,16 +43,17 @@ Descriptive matching needs a search engine installed; see [AI models](/ReFra/fea
 
 <PreviewCollection feature="search" section="before-you-type" />
 
-The empty search screen offers starting points:
+The empty search offers starting points:
 
 - **Suggestions**: quick picks such as **Screenshots**, **Videos**, and **Selfies**. **Screenshots**, like any search for an album's exact name, also returns cloud items stored in a server folder with that name.
 - Sections for browsing: **Browse categories**, **Locations**, **Media Types**, **Camera Models**, **Special Modes**, and **Media Groupings**, each opening the matching view of your library.
 - **Search history**: recent searches appear as suggestions when you tap the bar, so a tap re-runs them. Swipe a history row sideways to remove that entry; it also clears the current query.
-- Help tips appear only when they clearly match what you typed (every word starts a word of the tip), and they come after the photos. Settings have their own search: the search button at the top of the Settings hub.
+- When you search one page only, categories, places, albums, and help tips are left out, and the counts cover just that page.
+- Help tips appear only when they clearly match what you typed (every word starts a word of the tip), and they come after the photos. Settings have their own search, which opens in the same sheet: the search button at the top of the Settings hub.
 
 ## Back behavior
 
-Pressing back while a query is active clears the query first and keeps you in search; pressing it again exits to where you came from. With the keyboard open, the same back gesture also closes the keyboard, so an empty search closes in one gesture.
+Pressing back while a query is active clears the query first and keeps you in search; pressing it again closes search. If you open an album, place, or category from search, going back returns to your results. With the keyboard open, the same back gesture also closes the keyboard, so an empty search closes in one gesture.
 
 ## Examples
 

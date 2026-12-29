@@ -18,6 +18,8 @@ import com.dot.gallery.feature.classifier.ui.components.CategoryCarouselItem
 @Stable
 data class SearchState(
     val query: String = "",
+    /** Name of the page whose photos alone are searched; null searches everything. */
+    val scope: String? = null,
     val searchResults: SearchResultsState = SearchResultsState(),
     val selectedImageMedia: UriMedia? = null,
     val isModelAvailable: Boolean = false,

@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import com.dot.gallery.domain.model.Album
 import com.dot.gallery.domain.model.Media
+import com.dot.gallery.core.LocalMediaLayer
 import com.dot.gallery.core.LocalViewerDismissBridge
+import com.dot.gallery.core.MediaLayer
 import com.dot.gallery.core.ui.settings.rememberPreference
 import com.dot.gallery.domain.settings.SettingsKeys
 import com.dot.gallery.core.ViewerDismissBridge
@@ -46,7 +48,7 @@ val SharedElementBoundsTransform = BoundsTransform { initial, target ->
 }
 
 sealed interface MediaSharedElementKey {
-    data class MediaKey(val id: Long) : MediaSharedElementKey
+    data class MediaKey(val id: Long, val layer: MediaLayer) : MediaSharedElementKey
     data class AlbumKey(val id: Long) : MediaSharedElementKey
     data class MonthKey(val monthKey: Int) : MediaSharedElementKey
     data class CategoryKey(val id: Long) : MediaSharedElementKey
@@ -64,7 +66,7 @@ fun <T: Media> Modifier.mediaSharedElement(
     cornerRadius: Dp = 0.dp,
 ): Modifier = mediaSharedElement(
     allowAnimation = allowAnimation,
-    key = MediaSharedElementKey.MediaKey(media.id),
+    key = MediaSharedElementKey.MediaKey(media.id, LocalMediaLayer.current),
     animatedVisibilityScope = animatedVisibilityScope,
     permitTransformDuringDeferredTransition = permitTransformDuringDeferredTransition,
     cornerRadius = cornerRadius,

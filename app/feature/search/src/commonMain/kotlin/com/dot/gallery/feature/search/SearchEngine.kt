@@ -6,6 +6,7 @@
 package com.dot.gallery.feature.search
 
 import com.dot.gallery.core.logging.printWarn
+import com.dot.gallery.domain.model.MediaState
 import com.dot.gallery.domain.model.UriMedia
 import com.dot.gallery.domain.util.cloudGroupKey
 import com.dot.gallery.domain.util.isCloud
@@ -42,6 +43,9 @@ data class SearchHits(
     /** Text in photos: shown in their own section, never inside the results grid. */
     val text: List<TextPhotoMatch> = emptyList(),
 )
+
+/** The photos of one page, searched on their own. [label] is the page's name as the user knows it. */
+class SearchScope(val label: String, val media: Flow<MediaState<UriMedia>>)
 
 /** The searchable media with the lookups the sources share, each built once on first use. */
 class SearchLibrary(val media: List<UriMedia>) {

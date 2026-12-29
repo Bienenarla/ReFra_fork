@@ -215,6 +215,12 @@ fun AppBarContainer(
     isScrolling: Boolean,
     overlayVisible: Boolean = false,
     mediaOverlayPresent: Boolean = false,
+    /** While search covers the content, the navigation leaves and the search button grows into it. */
+    searchOpen: Boolean = false,
+    onOpenSearch: (inSettings: Boolean) -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    /** Drawn over the content and its navigation bars, but below [overlayContent]. */
+    searchContent: @Composable (SharedTransitionScope) -> Unit = {},
     overlayContent: @Composable (SharedTransitionScope, AnimatedVisibilityScope, ViewerDismissBridge) -> Unit = { _, _, _ -> },
     content: @Composable (SharedTransitionScope) -> Unit,
 ) {
@@ -225,6 +231,10 @@ fun AppBarContainer(
     val scrollToTop = LocalScrollToTop.current
     val bottomNavItems = rememberNavigationItems()
     val overlayDismissBridge = remember { ViewerDismissBridge() }
+    val onNavItemSelected: (String) -> Unit = { route ->
+        onCloseSearch()
+        onNavItemClick(navController, route, scrollToTop)
+    }
     val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     var dualPaneEnabled by rememberPreference(SettingsKeys.galleryDualPane)
@@ -262,15 +272,15 @@ fun AppBarContainer(
         }
     }
     // A split gallery pane is phone-sized, so it keeps the bottom navigation like a phone does.
-    val showClassicNavbar by remember(useOldNavbar, useNavRail, bottomBarState, isScrolling, hideNavBarSetting, anySelectedRoute) {
+    val showClassicNavbar by remember(useOldNavbar, useNavRail, bottomBarState, isScrolling, hideNavBarSetting, anySelectedRoute, searchOpen) {
         derivedStateOf {
-            useOldNavbar && !useNavRail &&
+            useOldNavbar && !useNavRail && !searchOpen &&
                 bottomBarState && (!isScrolling || !hideNavBarSetting) && anySelectedRoute
         }
     }
-    val showMaterialNavbar by remember(useOldNavbar, useNavRail, bottomBarState, isScrolling, hideNavBarSetting, anySelectedRoute) {
+    val showMaterialNavbar by remember(useOldNavbar, useNavRail, bottomBarState, isScrolling, hideNavBarSetting, anySelectedRoute, searchOpen) {
         derivedStateOf {
-            !useOldNavbar && !useNavRail && bottomBarState &&
+            !useOldNavbar && !useNavRail && !searchOpen && bottomBarState &&
                 (!isScrolling || !hideNavBarSetting) && anySelectedRoute
         }
     }
@@ -294,6 +304,7 @@ fun AppBarContainer(
     // Settings pages sit beside the settings hub when the content area is wide enough.
     val backStack by navController.currentBackStack.collectAsState()
     val inSettings = backStack.any { it.destination.route == Screen.SettingsScreen() }
+    val openSearch = { onOpenSearch(inSettings) }
     val settingsSplit = floatingRail && inSettings &&
         settingsSplitFits(windowWidth - GalleryChrome.RailWidth, with(density) { window.height.toDp() })
     // The list can be resized like the gallery pane; the page always keeps a usable width.
@@ -333,6 +344,7 @@ fun AppBarContainer(
     } else {
         Modifier
     }
+    val contentIsolationModifier = if (searchOpen) Modifier.clearAndSetSemantics { } else overlayIsolationModifier
 
     // Safety net: if the overlay disappears while a drag still holds the defer armed (e.g. a
     // back press mid-gesture), release the source cell's shared-element suppression.
@@ -369,7 +381,7 @@ fun AppBarContainer(
                             modifier = Modifier
                                 .padding(start = animatedPadding)
                                 .then(railPaneModifier)
-                                .then(overlayIsolationModifier),
+                                .then(contentIsolationModifier),
                         ) {
                             CompositionLocalProvider(
                                 LocalGalleryPaneChrome provides (railPane || LocalGalleryPaneChrome.current),
@@ -450,23 +462,20 @@ fun AppBarContainer(
                                 ClassicNavigationRail(
                                     selectedRoute = railRoute,
                                     navigationItems = bottomNavItems,
-                                    onClick = { onNavItemClick(navController, it, scrollToTop) },
-                                    onSearchClick = searchActionFor(railRoute) {
-                                        openSearch(navController)
-                                    },
+                                    onClick = onNavItemSelected,
+                                    onSearchClick = openSearch,
                                 )
                             } else {
                                 GalleryNavigationRailContent(
                                     selectedRoute = backStackEntry?.destination?.route,
                                     navigationItems = bottomNavItems,
-                                    onClick = { onNavItemClick(navController, it, scrollToTop) },
+                                    onClick = onNavItemSelected,
                                     // On search itself the circle leaves, growing into the bar.
-                                    onSearchClick = searchActionFor(currentRoute) {
-                                        navController.navigate(Screen.SearchScreen())
-                                    },
+                                    onSearchClick = openSearch.takeUnless { searchOpen },
                                     sharedTransitionScope = this@SharedTransitionLayout
                                         .takeIf { showNavRail },
-                                    onBackClick = railBackHost.action.takeIf { !anySelectedRoute },
+                                    // An open search has its own back button.
+                                    onBackClick = railBackHost.action.takeIf { !anySelectedRoute && !searchOpen },
                                     selectionContent = railSelectionHost.content,
                                     startPadding = railStart,
                                 )
@@ -483,10 +492,8 @@ fun AppBarContainer(
                             ClassicNavBar(
                                 selectedRoute = barRoute,
                                 navigationItems = bottomNavItems,
-                                onClick = { onNavItemClick(navController, it, scrollToTop) },
-                                onSearchClick = searchActionFor(barRoute) {
-                                    openSearch(navController)
-                                },
+                                onClick = onNavItemSelected,
+                                onSearchClick = openSearch,
                             )
                         }
                         AnimatedVisibility(
@@ -502,13 +509,26 @@ fun AppBarContainer(
                                 modifier = Modifier.fillMaxWidth(),
                                 backStackEntry = backStackEntry,
                                 navigationItems = bottomNavItems,
-                                onClick = { onNavItemClick(navController, it, scrollToTop) },
-                                onSearchClick = { navController.navigate(Screen.SearchScreen()) },
+                                onClick = onNavItemSelected,
+                                onSearchClick = openSearch,
                                 // Only the visible navigation owns the search bounds key.
                                 sharedTransitionScope = this@SharedTransitionLayout
                                     .takeIf { showMaterialNavbar },
                                 animatedVisibilityScope = this,
                             )
+                        }
+                        // Beside the rail, over everything else in the pane.
+                        Box(
+                            Modifier
+                                .padding(start = animatedPadding)
+                                .then(overlayIsolationModifier)
+                        ) {
+                            CompositionLocalProvider(
+                                // A selection made in search takes the rail over, like any other.
+                                LocalGalleryRailSelectionHost provides railSelectionHost.takeIf { floatingRail },
+                            ) {
+                                searchContent(this@SharedTransitionLayout)
+                            }
                         }
                         // Sits above whichever bottom chrome is showing: the floating dock, or the
                         // selection bar while a selection is active.
@@ -610,15 +630,6 @@ fun GalleryNavBar(
     sharedTransitionScope = sharedTransitionScope,
     animatedVisibilityScope = animatedVisibilityScope,
 )
-
-/** The search action for navigation chrome, or null on the search screen itself so it hides. */
-internal fun searchActionFor(currentRoute: String?, openSearch: () -> Unit): (() -> Unit)? =
-    if (currentRoute == Screen.SearchScreen()) null else openSearch
-
-/** A second tap while the bar slides away must not stack another search screen. */
-private fun openSearch(navController: NavController) {
-    navController.navigate(Screen.SearchScreen()) { launchSingleTop = true }
-}
 
 /**
  * The route a navigation bar shows: the live route while it is visible, and the route it last

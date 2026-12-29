@@ -32,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -149,6 +150,10 @@ fun matchesAlbumQuery(albumLabel: String, relativePath: String, isCloud: Boolean
     val folder = relativePath.substringAfter('/', "").substringAfterLast('/')
     return folder.isNotEmpty() && folder == query
 }
+
+/** Manufacturer and model, as shown on a camera chip. */
+private val MediaMetadata.cameraName: String
+    get() = "${manufacturerName.orEmpty()} ${modelName.orEmpty()}".trim()
 
 class SearchViewModel @Inject constructor(
     mediaDistributor: MediaDistributor,
@@ -294,133 +299,6 @@ class SearchViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
-    // Top MIME types carousel – grouped by mimeType, readable labels
-    val topMimeTypes: StateFlow<ImmutableList<SearchMediaItem>> = mediaDistributor.timelineMediaFlow
-        .map { mediaState ->
-            mediaState.media
-                .groupBy { it.mimeType }
-                .map { (mimeType, mediaList) ->
-                    SearchMediaItem(
-                        key = mimeType,
-                        label = mimeType.toReadableMimeType(),
-                        media = mediaList.firstOrNull(),
-                        count = mediaList.size
-                    )
-                }
-                .sortedByDescending { it.count }
-                .take(10)
-                .toImmutableList()
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = persistentListOf()
-        )
-
-    // Top camera/lens models – grouped by manufacturer + model
-    val topLensModels: StateFlow<ImmutableList<SearchMediaItem>> = combine(
-        mediaDistributor.metadataFlow,
-        mediaDistributor.timelineMediaFlow
-    ) { metadataState, mediaState ->
-        val mediaMap = mediaState.media.associateBy { it.id }
-        metadataState.metadata
-            .asSequence()
-            .filter { !it.modelName.isNullOrEmpty() }
-            .groupBy { "${it.manufacturerName.orEmpty()} ${it.modelName.orEmpty()}".trim() }
-            .map { (lensModel, metadataList) ->
-                SearchMediaItem(
-                    key = lensModel,
-                    label = lensModel,
-                    media = metadataList.firstNotNullOfOrNull { mediaMap[it.mediaId] },
-                    count = metadataList.size
-                )
-            }
-            .sortedByDescending { it.count }
-            .take(10)
-            .toImmutableList()
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = persistentListOf()
-    )
-
-    // Media mode carousels – night mode, panorama, photosphere, long exposure, motion photo
-    private data class MediaModeSpec(
-        val key: String,
-        val labelRes: StringResource,
-        val predicate: (MediaMetadata) -> Boolean
-    )
-
-    private val mediaModeSpecs = listOf(
-        MediaModeSpec("night_mode", Res.string.night_mode) { it.isNightMode },
-        MediaModeSpec("panorama", Res.string.panoramas) { it.isPanorama },
-        MediaModeSpec("photosphere", Res.string.photospheres) { it.isPhotosphere },
-        MediaModeSpec("long_exposure", Res.string.long_exposures) { it.isLongExposure },
-        MediaModeSpec("motion_photo", Res.string.motion_photos) { it.isMotionPhoto },
-    )
-
-    val topMediaModes: StateFlow<ImmutableList<SearchMediaItem>> = combine(
-        mediaDistributor.metadataFlow,
-        mediaDistributor.timelineMediaFlow
-    ) { metadataState, mediaState ->
-        val mediaMap = mediaState.media.associateBy { it.id }
-        mediaModeSpecs.mapNotNull { spec ->
-            val matching = metadataState.metadata.filter(spec.predicate)
-            if (matching.isEmpty()) null
-            else SearchMediaItem(
-                key = spec.key,
-                label = getString(spec.labelRes),
-                media = matching.firstNotNullOfOrNull { mediaMap[it.mediaId] },
-                count = matching.size
-            )
-        }.toImmutableList()
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = persistentListOf()
-    )
-
-    // Media groupings carousel – bursts, RAW+JPG pairs, edits
-    private data class GroupTypeSpec(
-        val type: MediaGroupType,
-        val key: String,
-        val labelRes: StringResource
-    )
-
-    private val groupTypeSpecs = listOf(
-        GroupTypeSpec(MediaGroupType.BURST, "bursts", Res.string.group_type_bursts),
-        GroupTypeSpec(MediaGroupType.RAW_JPG, "raw_jpg", Res.string.group_type_raw_jpg),
-        GroupTypeSpec(MediaGroupType.EDITS, "edits", Res.string.group_type_edits),
-    )
-
-    val topGroupTypes: StateFlow<ImmutableList<SearchMediaItem>> = mediaDistributor.timelineMediaFlow
-        .map { mediaState ->
-            val groups = mediaState.media
-                .groupBy { it.groupKey }
-                .values
-                .filter { it.size > 1 }
-
-            groupTypeSpecs.mapNotNull { spec ->
-                val matching = groups.filter { it.classifyGroupType() == spec.type }
-                if (matching.isEmpty()) null
-                else {
-                    val allMedia = matching.flatten()
-                    SearchMediaItem(
-                        key = spec.key,
-                        label = getString(spec.labelRes),
-                        media = allMedia.firstOrNull(),
-                        count = allMedia.size
-                    )
-                }
-            }.toImmutableList()
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = persistentListOf()
-        )
-
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ignoredMediaSource = Settings.SmartFeatures.includeIgnoredAlbums(context)
         .flatMapLatest { includeIgnoredAlbums ->
@@ -452,22 +330,143 @@ class SearchViewModel @Inject constructor(
                 sort = MediaOrder.Default::sortMedia
             )
         )
-    }.mapLatest { state ->
-        updateQueriedMedia(state)
-        state
     }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = MediaState()
-        )
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = MediaState()
+    )
 
-    val searchableMediaIds: StateFlow<Set<Long>> = allMedia
-        .map { state -> state.media.mapTo(hashSetOf()) { it.id } }
+    private val _scope = MutableStateFlow<SearchScope?>(null)
+
+    /** The page whose photos alone are searched, or null when everything is. */
+    val scope = _scope.asStateFlow()
+
+    /** What the current [scope] makes searchable. */
+    private class Pool(val scope: SearchScope?, val isLoading: Boolean, val library: SearchLibrary)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pool: StateFlow<Pool> = _scope
+        .flatMapLatest { scope -> (scope?.media ?: allMedia).map { scope to it } }
+        .mapLatest { (scope, state) ->
+            updateQueriedMedia(state)
+            Pool(scope, state.isLoading, SearchLibrary(state.media))
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Pool(null, true, SearchLibrary(emptyList())))
+
+    /** Waits for the photos of the current scope, so a search never runs on the previous ones. */
+    private suspend fun library(): SearchLibrary =
+        pool.first { it.scope === _scope.value && !it.isLoading }.library
+
+    val searchableMediaIds: StateFlow<Set<Long>> = pool
+        .map { it.library.byId.keys }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    private val library: StateFlow<SearchLibrary> = allMedia
-        .map { SearchLibrary(it.media) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchLibrary(emptyList()))
+    // --- What the search home offers to browse, counted within the current scope ---
+
+    private val browsableMedia: Flow<List<UriMedia>> = pool.map { it.library.media }
+
+    private fun <T> Flow<ImmutableList<T>>.asHomeSection(): StateFlow<ImmutableList<T>> =
+        flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), persistentListOf())
+
+    // File types, readable labels
+    val topMimeTypes: StateFlow<ImmutableList<SearchMediaItem>> = browsableMedia
+        .map { media ->
+            media.groupBy { it.mimeType }
+                .map { (mimeType, matching) ->
+                    SearchMediaItem(
+                        key = mimeType,
+                        label = mimeType.toReadableMimeType(),
+                        media = matching.firstOrNull(),
+                        count = matching.size
+                    )
+                }
+                .sortedByDescending { it.count }
+                .take(10)
+                .toImmutableList()
+        }
+        .asHomeSection()
+
+    // Camera/lens models, by manufacturer + model
+    val topLensModels: StateFlow<ImmutableList<SearchMediaItem>> = combine(
+        mediaDistributor.metadataFlow,
+        pool
+    ) { metadataState, pool ->
+        metadataState.metadata
+            .filter { !it.modelName.isNullOrEmpty() && it.mediaId in pool.library.byId }
+            .groupBy { it.cameraName }
+            .map { (lensModel, matching) ->
+                SearchMediaItem(
+                    key = lensModel,
+                    label = lensModel,
+                    media = pool.library.byId[matching.first().mediaId],
+                    count = matching.size
+                )
+            }
+            .sortedByDescending { it.count }
+            .take(10)
+            .toImmutableList()
+    }.asHomeSection()
+
+    // Media modes: night mode, panorama, photosphere, long exposure, motion photo
+    private class MediaModeSpec(
+        val key: String,
+        val labelRes: StringResource,
+        val predicate: (MediaMetadata) -> Boolean
+    )
+
+    private val mediaModeSpecs = listOf(
+        MediaModeSpec("night_mode", Res.string.night_mode) { it.isNightMode },
+        MediaModeSpec("panorama", Res.string.panoramas) { it.isPanorama },
+        MediaModeSpec("photosphere", Res.string.photospheres) { it.isPhotosphere },
+        MediaModeSpec("long_exposure", Res.string.long_exposures) { it.isLongExposure },
+        MediaModeSpec("motion_photo", Res.string.motion_photos) { it.isMotionPhoto },
+    )
+
+    val topMediaModes: StateFlow<ImmutableList<SearchMediaItem>> = combine(
+        mediaDistributor.metadataFlow,
+        pool
+    ) { metadataState, pool ->
+        mediaModeSpecs.mapNotNull { spec ->
+            val matching = metadataState.metadata.filter { spec.predicate(it) && it.mediaId in pool.library.byId }
+            if (matching.isEmpty()) null
+            else SearchMediaItem(
+                key = spec.key,
+                label = getString(spec.labelRes),
+                media = pool.library.byId[matching.first().mediaId],
+                count = matching.size
+            )
+        }.toImmutableList()
+    }.asHomeSection()
+
+    // Media groupings: bursts, RAW+JPG pairs, edits
+    private class GroupTypeSpec(
+        val type: MediaGroupType,
+        val key: String,
+        val labelRes: StringResource
+    )
+
+    private val groupTypeSpecs = listOf(
+        GroupTypeSpec(MediaGroupType.BURST, "bursts", Res.string.group_type_bursts),
+        GroupTypeSpec(MediaGroupType.RAW_JPG, "raw_jpg", Res.string.group_type_raw_jpg),
+        GroupTypeSpec(MediaGroupType.EDITS, "edits", Res.string.group_type_edits),
+    )
+
+    val topGroupTypes: StateFlow<ImmutableList<SearchMediaItem>> = browsableMedia
+        .map { media ->
+            val groups = media.groupBy { it.groupKey }.values.filter { it.size > 1 }
+            groupTypeSpecs.mapNotNull { spec ->
+                val matching = groups.filter { it.classifyGroupType() == spec.type }.flatten()
+                if (matching.isEmpty()) null
+                else SearchMediaItem(
+                    key = spec.key,
+                    label = getString(spec.labelRes),
+                    media = matching.first(),
+                    count = matching.size
+                )
+            }.toImmutableList()
+        }
+        .asHomeSection()
 
     val searchResultsState: StateFlow<SearchResultsState> = combine(
         _searchResultsState,
@@ -574,12 +573,31 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    private var lastSearch: (() -> Unit)? = null
+
+    /** Runs the last search again, whatever kind it was. */
     fun retrySearch() {
-        val selectedMedia = _selectedImageMedia.value
-        when {
-            selectedMedia != null -> searchByImage(selectedMedia)
-            _query.value.isNotEmpty() -> setQuery(_query.value)
-        }
+        lastSearch?.invoke()
+    }
+
+    private val _session = MutableStateFlow<Any?>(null)
+
+    /** The search the results belong to. */
+    val session = _session.asStateFlow()
+
+    /** Begins a new search, in [scope] if given; does nothing when [session] is already running. */
+    fun start(session: Any, scope: SearchScope?, query: String) {
+        if (_session.value === session) return
+        clearQuery()
+        _scope.value = scope
+        _session.value = session
+        if (query.isNotEmpty()) setQuery(query)
+    }
+
+    /** Leaves the scope and repeats the search on everything. */
+    fun searchEverywhere() {
+        _scope.value = null
+        if (_searchResultsState.value.hasSearched) retrySearch()
     }
 
     fun clearQuery() {
@@ -596,7 +614,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun restoreImageSearch(mediaId: Long) {
-        val media = library.value.byId[mediaId] ?: return
+        val media = pool.value.library.byId[mediaId] ?: return
         _selectedImageMedia.value = media
         searchByImage(media)
     }
@@ -617,6 +635,7 @@ class SearchViewModel @Inject constructor(
 
     /** Replaces the running search with [block]; anything it throws shows [failedMessage]. */
     private fun launchSearch(failedMessage: StringResource, block: suspend () -> Unit) {
+        lastSearch = { launchSearch(failedMessage, block) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -637,14 +656,15 @@ class SearchViewModel @Inject constructor(
         val active = sources.filter { source ->
             source.isAvailable && (allowServers || source.kind != SearchSourceKind.Server)
         }
-        runSearch(active, query, library.value).collect { progress ->
+        runSearch(active, query, library()).collect { progress ->
             showResults(progress.toResultsState(failedMessage))
         }
     }
 
     private suspend fun SearchProgress.toResultsState(failedMessage: StringResource): SearchResultsState {
         // The library can change while a slow source runs.
-        val media = hits.ranked.mapNotNull { (_, media) -> library.value.byId[media.id] }
+        val library = library()
+        val media = hits.ranked.mapNotNull { (_, media) -> library.byId[media.id] }
         if (media.isEmpty() && hits.text.isEmpty()) {
             if (pending.isNotEmpty()) return searchingState(pending)
             if (!answered && failed.isEmpty()) return errorState(Res.string.ai_models_not_installed)
@@ -692,7 +712,7 @@ class SearchViewModel @Inject constructor(
         select: (List<UriMedia>) -> List<UriMedia>,
     ) {
         _query.value = label
-        launchSearch(Res.string.search_failed) { showMedia(select(library.value.media), groupSimilarMedia) }
+        launchSearch(Res.string.search_failed) { showMedia(select(library().media), groupSimilarMedia) }
     }
 
     private fun showFiltered(
@@ -702,7 +722,7 @@ class SearchViewModel @Inject constructor(
     ) {
         launchSearch(Res.string.search_failed) {
             _query.value = getString(label)
-            showMedia(select(library.value.media), groupSimilarMedia)
+            showMedia(select(library().media), groupSimilarMedia)
         }
     }
 
@@ -752,7 +772,8 @@ class SearchViewModel @Inject constructor(
         }
 
         val selectedMedia = _selectedImageMedia.value
-        if (selectedMedia != null && newMediaState.media.none { it.id == selectedMedia.id }) {
+        // The picked photo may come from outside the scope.
+        if (selectedMedia != null && (newMediaState.media + allMedia.value.media).none { it.id == selectedMedia.id }) {
             searchJob?.cancel()
             _selectedImageMedia.value = null
             _searchResultsState.emit(SearchResultsState())
@@ -822,7 +843,7 @@ class SearchViewModel @Inject constructor(
     /** Search by camera/lens: manufacturer and model as shown on the chip. */
     fun setLensModelQuery(lensModel: String) = showFiltered(lensModel) { media ->
         media.withMetadata {
-            "${it.manufacturerName.orEmpty()} ${it.modelName.orEmpty()}".trim().equals(lensModel, ignoreCase = true)
+            it.cameraName.equals(lensModel, ignoreCase = true)
         }
     }
 
@@ -855,7 +876,7 @@ class SearchViewModel @Inject constructor(
         launchSearch(Res.string.search_failed) {
             showResults(searchingState())
             // A query that names an album or a cloud folder shows just that album.
-            val album = library.value.media.filter {
+            val album = library().media.filter {
                 matchesAlbumQuery(it.albumLabel, it.relativePath, it.isCloud, query)
             }
             if (album.isNotEmpty()) showMedia(album) else showHits(textSources, query, Res.string.search_failed)

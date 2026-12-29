@@ -68,6 +68,7 @@ import com.dot.gallery.domain.model.MediaState
 import com.dot.gallery.domain.model.MosaicDisplayItem
 import com.dot.gallery.domain.model.MosaicTilePattern
 import com.dot.gallery.domain.model.mosaicPatternsForColumns
+import com.dot.gallery.core.LocalMediaLayer
 import com.dot.gallery.core.LocalMediaViewerOverlayController
 import com.dot.gallery.core.LocalViewerDismissBridge
 import com.dot.gallery.core.presentation.util.mosaicGridDragHandler
@@ -364,7 +365,8 @@ fun <T : Media> MosaicMediaGrid(
     }
     val mediaViewerOverlay = LocalMediaViewerOverlayController.current
     val dismissBridge = LocalViewerDismissBridge.current
-    val returnMediaId = mediaViewerOverlay?.currentMediaId ?: -1L
+    val mediaLayer = LocalMediaLayer.current
+    val returnMediaId = mediaViewerOverlay?.takeIf { it.layer == mediaLayer }?.currentMediaId ?: -1L
     LaunchedEffect(
         mediaViewerOverlay?.visible,
         dismissBridge != null,

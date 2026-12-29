@@ -153,7 +153,6 @@
     <string name="search_places">Places</string>
     <string name="search_remove_from_history">Remove from history</string>
     <string name="search_fill_query">Edit this search</string>
-    <string name="search_clear_query">Clear search</string>
     <string name="search_suggestion_smart">Search what’s in your photos</string>
     <string name="search_suggestion_text">Search names, dates and places</string>
     <string name="search_suggestion_recent">Recent search</string>
@@ -175,6 +174,8 @@
     <string name="search_no_results_title">No matches for “%1$s”</string>
     <string name="search_no_results_body">Try a shorter or broader phrase, check the spelling, or search with a photo instead.</string>
     <string name="search_no_results_body_basic">Try a shorter or broader phrase, or check the spelling.</string>
+    <string name="search_scope">Only in %1$s</string>
+    <string name="search_scope_remove">Search everywhere</string>
     <string name="search_try">Or try</string>
     <string name="search_error_title">Search didn’t finish</string>
     <string name="search_try_again">Try again</string>

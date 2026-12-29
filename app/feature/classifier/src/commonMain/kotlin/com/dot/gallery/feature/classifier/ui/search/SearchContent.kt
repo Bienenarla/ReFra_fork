@@ -5,8 +5,6 @@
 
 package com.dot.gallery.feature.classifier.ui.search
 
-import com.dot.gallery.core.presentation.components.NavigationBackButton
-import com.dot.gallery.core.ui.util.backClosesKeyboard
 import com.dot.gallery.core.presentation.components.selectionAwareBottomPadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
@@ -30,19 +28,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -58,11 +51,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -71,18 +64,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dot.gallery.core.Constants.cellsList
@@ -94,7 +83,9 @@ import com.dot.gallery.core.presentation.components.MediaGridView
 import com.dot.gallery.core.presentation.components.MosaicMediaGrid
 import com.dot.gallery.core.presentation.components.MosaicPinchZoomLayout
 import com.dot.gallery.core.presentation.components.MosaicFloatingDate
+import com.dot.gallery.core.presentation.components.SearchField
 import com.dot.gallery.core.presentation.components.TimelineScroller
+import com.dot.gallery.core.presentation.components.rememberSearchFocus
 import com.dot.gallery.core.presentation.components.rememberTimelineScrubState
 import com.dot.gallery.core.presentation.components.rememberGridPinchZoomState
 import com.dot.gallery.core.presentation.components.rememberMosaicDisplayItems
@@ -102,7 +93,6 @@ import com.dot.gallery.core.presentation.components.rememberMosaicMonthSegments
 import com.dot.gallery.core.presentation.components.rememberMosaicPinchZoomState
 import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.core.presentation.util.selectedMedia
-import com.dot.gallery.core.presentation.util.sharedSearchBounds
 import com.dot.gallery.core.ui.settings.rememberPreference
 import com.dot.gallery.core.ui.util.rememberedDerivedState
 import com.dot.gallery.data.model.MediaMetadataState
@@ -118,8 +108,6 @@ import com.dot.gallery.domain.settings.SettingsKeys
 import com.dot.gallery.ui.theme.Spacing
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -133,7 +121,6 @@ import com.dot.gallery.feature.classifier.generated.resources.media_types
 import com.dot.gallery.feature.classifier.generated.resources.no_results_found
 import com.dot.gallery.feature.classifier.generated.resources.search_by_image
 import com.dot.gallery.feature.classifier.generated.resources.search_clear_history
-import com.dot.gallery.feature.classifier.generated.resources.search_clear_query
 import com.dot.gallery.feature.classifier.generated.resources.search_error_title
 import com.dot.gallery.feature.classifier.generated.resources.search_no_results_body
 import com.dot.gallery.feature.classifier.generated.resources.search_no_results_body_basic
@@ -144,6 +131,8 @@ import com.dot.gallery.feature.classifier.generated.resources.search_places
 import com.dot.gallery.feature.classifier.generated.resources.search_recent
 import com.dot.gallery.feature.classifier.generated.resources.search_results_count
 import com.dot.gallery.feature.classifier.generated.resources.search_searching
+import com.dot.gallery.feature.classifier.generated.resources.search_scope
+import com.dot.gallery.feature.classifier.generated.resources.search_scope_remove
 import com.dot.gallery.feature.classifier.generated.resources.search_see_all
 import com.dot.gallery.feature.classifier.generated.resources.search_suggestion_album
 import com.dot.gallery.feature.classifier.generated.resources.search_suggestion_category
@@ -158,8 +147,13 @@ import com.dot.gallery.feature.classifier.generated.resources.suggestions
 import com.dot.gallery.feature.classifier.generated.resources.visual_search
 
 
-/** Which body the search screen shows under its bar. */
-enum class SearchPhase { Home, Typing, Searching, Error, NoResults, Results }
+/** Which body search shows under its bar. */
+enum class SearchPhase {
+    Home, Typing, Searching, Error, NoResults, Results;
+
+    /** Before a search runs, the screen search was opened on stays visible behind it. */
+    val fillsScreen: Boolean get() = this != Home && this != Typing
+}
 
 /** Pure mapping from the result pipeline and query to the visible [SearchPhase]. */
 fun searchPhase(results: SearchResultsState, query: String): SearchPhase = when {
@@ -172,8 +166,9 @@ fun searchPhase(results: SearchResultsState, query: String): SearchPhase = when 
 }
 
 /**
- * The timeline search surface — search bar, the browse home, typed suggestions and the result
- * grids (grid or mosaic) with a floating sort dock.
+ * Photo search, shown inside a [com.dot.gallery.core.presentation.components.SearchSheet]:
+ * search bar, the browse home, typed suggestions and the result grids (grid or mosaic) with a
+ * floating sort dock.
  *
  * App shell collects the [state] from the search ViewModel and supplies:
  * - [tipsContent] — optional "Help" results block, rendered after the suggestions, the
@@ -212,22 +207,8 @@ fun SearchContent(
         actions.onClearQuery()
     }
 
-    val searchFieldFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     val autoOpenKeyboard by rememberPreference(SettingsKeys.autoOpenSearchKeyboard)
-    // Requesting focus while the shared-bounds morph is still running is dropped by
-    // the IME — wait for the transition to settle, then open the keyboard on its own.
-    // The request can still race the post-transition layout pass, so retry briefly.
-    LaunchedEffect(autoOpenKeyboard) {
-        if (!autoOpenKeyboard) return@LaunchedEffect
-        snapshotFlow { isTransitionActive }.first { active -> !active }
-        repeat(3) { attempt ->
-            val focused = runCatching { searchFieldFocus.requestFocus() }.isSuccess
-            if (focused) return@LaunchedEffect
-            if (attempt < 2) delay(150)
-        }
-    }
+    val searchFieldFocus = rememberSearchFocus(enabled = autoOpenKeyboard, sharedTransitionScope)
 
     // Image-to-image search UI state
     var showPickerSheet by rememberSaveable { mutableStateOf(false) }
@@ -245,7 +226,9 @@ fun SearchContent(
     val phase = searchPhase(searchResults, query)
 
     Scaffold(
-        modifier = Modifier.sharedSearchBounds(sharedTransitionScope, animatedContentScope),
+        // The sheet around the content draws the background.
+        containerColor = Color.Transparent,
+        contentColor = LocalContentColor.current,
         topBar = {
             SearchTopBar(
                 query = query,
@@ -253,18 +236,9 @@ fun SearchContent(
                 canSearchByImage = state.isModelAvailable && selectedImageMedia == null &&
                     !searchResults.isSearching,
                 isModelAvailable = state.isModelAvailable,
+                scope = state.scope,
                 focusRequester = searchFieldFocus,
-                onBack = {
-                    if (shouldClearOnBack) {
-                        actions.onClearQuery()
-                    } else {
-                        // Hide the IME up front — otherwise the keyboard stays visible
-                        // until the shared-bounds exit transition removes the field.
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        actions.onBack()
-                    }
-                },
+                onBack = if (shouldClearOnBack) actions.onClearQuery else actions.onBack,
                 actions = actions,
                 onPreviewImage = { showPreviewDialog = true },
                 onPickImage = { showPickerSheet = true },
@@ -422,122 +396,74 @@ fun SearchContent(
     }
 }
 
-/** Back button plus the pill search field: search glyph or image chip, clear or image search. */
+/** The search field, with the picked photo or image search in its slots, and the scope below. */
 @Composable
 private fun SearchTopBar(
     query: String,
     selectedImageMedia: UriMedia?,
     canSearchByImage: Boolean,
     isModelAvailable: Boolean,
+    scope: String?,
     focusRequester: FocusRequester,
     onBack: () -> Unit,
     actions: SearchActions,
     onPreviewImage: () -> Unit,
     onPickImage: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .statusBarsPadding()
-            .fillMaxWidth()
-            .padding(start = Spacing.Small, end = Spacing.ScreenHorizontal, top = Spacing.Small, bottom = Spacing.Small),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Moves into the wide-window rail like every other screen's back button.
-        NavigationBackButton(
-            paddingModifier = Modifier.padding(start = Spacing.Small, end = Spacing.Small),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            forcedAction = onBack,
-        )
-        val fieldColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        TextField(
-            modifier = Modifier
-                .focusRequester(focusRequester)
-                // One back gesture closes the keyboard and does what the back button does,
-                // instead of the keyboard taking the first gesture on its own (issue 1451).
-                .backClosesKeyboard(onBack = onBack)
-                .weight(1f)
-                .heightIn(min = 56.dp),
-            value = query,
-            onValueChange = { newQuery ->
-                if (newQuery != " ") {
-                    actions.onQueryChange(newQuery, false)
-                }
+    Column {
+        SearchField(
+            query = query,
+            onQueryChange = { actions.onQueryChange(it, false) },
+            onClear = actions.onClearQuery,
+            onBack = onBack,
+            placeholder = when {
+                selectedImageMedia != null -> stringResource(Res.string.find_similar)
+                isModelAvailable -> stringResource(Res.string.search_placeholder)
+                else -> stringResource(Res.string.search_placeholder_basic)
             },
-            shape = CircleShape,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = fieldColor,
-                unfocusedContainerColor = fieldColor,
-                disabledContainerColor = fieldColor,
-                errorContainerColor = fieldColor,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-                errorIndicatorColor = Color.Transparent,
-            ),
-            keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = { if (query.isNotBlank()) actions.onSubmitSearch(query) },
-            ),
-            leadingIcon = if (selectedImageMedia != null) {
+            focusRequester = focusRequester,
+            onSearch = { if (query.isNotBlank()) actions.onSubmitSearch(query) },
+            leadingIcon = selectedImageMedia?.let { media ->
                 {
                     ImageSearchChip(
-                        media = selectedImageMedia,
+                        media = media,
                         onClick = onPreviewImage,
                         onRemove = actions.onClearSelectedMedia,
                     )
                 }
-            } else {
+            },
+            emptyAction = if (!canSearchByImage) null else {
                 {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            placeholder = {
-                Text(
-                    text = when {
-                        selectedImageMedia != null -> stringResource(Res.string.find_similar)
-                        isModelAvailable -> stringResource(Res.string.search_placeholder)
-                        else -> stringResource(Res.string.search_placeholder_basic)
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            },
-            singleLine = true,
-            trailingIcon = when {
-                query.isNotEmpty() -> {
-                    {
-                        IconButton(onClick = actions.onClearQuery) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = stringResource(Res.string.search_clear_query),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    IconButton(onClick = onPickImage) {
+                        Icon(
+                            imageVector = Icons.Outlined.ImageSearch,
+                            contentDescription = stringResource(Res.string.search_by_image),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-
-                canSearchByImage -> {
-                    {
-                        IconButton(onClick = onPickImage) {
-                            Icon(
-                                imageVector = Icons.Outlined.ImageSearch,
-                                contentDescription = stringResource(Res.string.search_by_image),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                else -> null
             },
         )
+        if (scope != null) SearchScopeChip(scope = scope, onRemove = actions.onSearchEverywhere)
     }
+}
+
+/** Says that only [scope] is searched; tapping it searches everything instead. */
+@Composable
+private fun SearchScopeChip(scope: String, onRemove: () -> Unit) {
+    InputChip(
+        selected = true,
+        onClick = onRemove,
+        label = { Text(stringResource(Res.string.search_scope, scope), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = stringResource(Res.string.search_scope_remove),
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        modifier = Modifier.padding(horizontal = Spacing.ScreenHorizontal),
+    )
 }
 
 /** Column for transient states: index progress on top, then [content]. */
@@ -640,7 +566,7 @@ private fun SearchHome(
             item(key = "suggestions_header") { SearchSectionHeader(title = suggestionsTitle) }
             item(key = "suggestions_chips") {
                 SearchHorizontalRow {
-                    items(items = suggestions, key = { "suggestion_${it.title}" }) { suggestion ->
+                    items(suggestions) { suggestion ->
                         SearchSuggestionChip(
                             label = suggestion.title,
                             icon = suggestion.icon,
