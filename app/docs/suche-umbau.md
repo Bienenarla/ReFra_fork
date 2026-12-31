@@ -1,6 +1,6 @@
 # Suche als Popout: Änderungen zum Gegenprüfen
 
-Arbeitsdokument für diesen Fork, nicht für einen Pull Request gedacht. Stand: Commit `e03dc054`,
+Arbeitsdokument für diesen Fork, nicht für einen Pull Request gedacht. Beschreibt alle Commits der Tabelle,
 verglichen mit dem offiziellen Stand `2da96cd8` (6.0.0).
 
 Alles hier ist ein **Vorschlag zum Ausprobieren**. Abschnitt 4 listet auf, was fehlt oder ungeprüft ist.
@@ -17,9 +17,12 @@ Alles hier ist ein **Vorschlag zum Ausprobieren**. Abschnitt 4 listet auf, was f
 | 6 | `663533ab` | Hilfe nutzt dieselbe Suche | Aufbau |
 | 7 | `698af649` | Runde Lupe überall an derselben Stelle | Aussehen |
 | 8 | `e03dc054` | Inseln auf unscharfem Hintergrund, Suchfeld unten | Aussehen |
+| 9 | `723f9b72` | Keine Lücke mehr über der Tastatur | Fehler |
+| 10 | `c9350387` | Weiche Kanten oben und unten, Auswahlleiste sitzt richtig | Aussehen |
+| 11 | `f7f2b28a` | Startseite der Suche passt auf einen Bildschirm | Aussehen |
 
-Nur das Aussehen zurücknehmen: `git revert e03dc054`, danach bei Bedarf `git revert 698af649`.
-1 bis 6 funktionieren auch ohne 7 und 8.
+Nur das Aussehen zurücknehmen: 11, 10, 9 und 8 in dieser Reihenfolge mit `git revert`, danach bei Bedarf 7.
+1 bis 6 funktionieren auch ohne den Rest.
 
 ## 2. So ist die Suche aufgebaut
 
@@ -94,10 +97,35 @@ Häufige Aufgaben:
 - **Prüfen:** `SearchSheet.kt`, `SearchField.kt`. In `AppBar.kt` ist die Seite jetzt eine eigene
   Blur-Quelle (`pageHazeState`), die nur arbeitet, solange die Suche offen ist.
 
+### 9. Lücke über der Tastatur (`723f9b72`)
+- **Gemeldet:** Tastatur offen, Feld leer: über der Tastatur bleibt ein leerer Streifen, etwa so hoch wie sie.
+- **Ursache:** Die App sagt Android nicht, was bei offener Tastatur passieren soll. Android schiebt dann das
+  ganze Fenster hoch (`ViewRootImpl.scrollToRectOrFocus`). Das Suchfeld bewegt sich aber schon selbst mit.
+  Beides zusammen ergibt die Lücke. Beim ersten Buchstaben rechnet Android neu und sie verschwindet.
+- **Jetzt:** Solange die Suche zu sehen ist, bleibt das Fenster stehen (`KeepWindowStill` in `SearchOverlay.kt`).
+- **Warum nicht im Manifest:** `adjustResize` für die ganze App wäre eine Zeile. Einige Seiten haben aber
+  Textfelder, die sich auf das Verschieben verlassen (z. B. Backup-Assistent, Widget-Stil).
+
+### 10. Weiche Kanten (`c9350387`)
+- **Vorher:** Inhalt wurde unter der Statusleiste hart abgeschnitten und lief unten voll sichtbar hinter dem Feld durch.
+- **Jetzt:** Er löst sich oben und unten in den unscharfen Hintergrund auf, auch bei offener Tastatur.
+  Das steht einmal in `SearchSheet` (`dissolvingEnds`) und gilt für Fotos, Einstellungen und Hilfe.
+- **Mit behoben:** Die Auswahlleiste in den Treffern lag zu tief, in der Gestenleiste. Sie hat jetzt einen
+  eigenen Platz im `SearchSheet` (`overlay`).
+
+### 11. Kompaktere Startseite (`f7f2b28a`)
+- **Dateitypen, Modi und Gruppen** waren drei Abschnitte mit großen Kacheln. Jetzt eine Reihe Chips mit Anzahl.
+- **Kategorien und Orte** hatten zwei verschiedene Karten. Jetzt eine gemeinsame, kleinere (`SearchPhotoCard`)
+  mit dem Namen auf dem Foto.
+- **Preis dafür:** Weiter hinten liegende Typen sieht man erst nach seitlichem Wischen.
+- Die Texte `special_modes` und `media_groupings` werden nicht mehr benutzt. Sie sind noch da, weil es sie in
+  vielen Sprachen gibt.
+
 ## 4. Was fehlt oder ungeprüft ist
 
-**Auf keinem Gerät getestet (nur in der Web-Vorschau angesehen oder nur kompiliert)**
-- Der ganze neue Look am Handy, besonders Tastatur auf und zu und Auswahl in den Treffern.
+**Auf einem Gerät noch zu prüfen (hier nur in der Web-Vorschau angesehen oder nur kompiliert)**
+- 9: Die Ursache steht so im Android-Quellcode, die Korrektur war aber noch auf keinem Gerät zu sehen.
+- 10 und 11 am Handy, dazu die Auswahl in den Treffern.
 - Tablet mit seitlicher Leiste, klassische Navigationsleiste, Glas-Effekt, Blur aus.
 - Suche über einen Server (Immich usw.).
 - Wie flüssig der Blur auf schwachen Geräten läuft.
@@ -105,6 +133,7 @@ Häufige Aufgaben:
 **Ohne automatischen Test**
 - Aufräumen beim Schließen (4) und das Zählen beim KI-Modell (5). Dafür bräuchte es eine Mock-Bibliothek
   oder ein echtes Gerät, beides gibt es hier nicht.
+- Tastatur und Fenster (9). Dafür bräuchte es ein Gerät oder einen Emulator.
 - Das Verhalten der Lupe in `AppBar.kt`. Getestet ist nur, welche Suche sie öffnet.
 
 **Bewusst weggelassen**
@@ -117,6 +146,7 @@ Häufige Aufgaben:
 - Überschriften liegen direkt auf dem Blur. Über hellen Fotos im dunklen Theme könnten sie schlecht lesbar sein.
 - In den Treffern liegen Sortierleiste und Suchfeld übereinander und brauchen unten viel Platz.
 - Bei wenigen Treffern stehen die Fotos oben und das Suchfeld unten, dazwischen ist es leer.
+- Die Startseite der Suche baut sich vom Suchfeld aus nach oben auf. Hat sie wenig Inhalt, ist oben Platz.
 - Auf Tablets sitzt der Knopf an der Seite, das Feld aber unten.
 
 ## 5. Vor einem Pull Request
