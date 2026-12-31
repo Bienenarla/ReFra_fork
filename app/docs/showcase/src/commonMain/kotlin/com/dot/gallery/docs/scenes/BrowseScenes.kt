@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import com.dot.gallery.core.Constants
 import com.dot.gallery.core.presentation.components.ClassicNavigationBarContent
 import com.dot.gallery.core.presentation.components.GalleryNavigationBarContent
 import com.dot.gallery.core.presentation.components.MainSearchBar
+import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.core.ui.util.rememberAppBottomSheetState
 import com.dot.gallery.domain.model.LastSort
 import com.dot.gallery.domain.model.MediaState
@@ -68,9 +70,9 @@ import com.dot.gallery.core.ui.settings.LocalSettingsStore
 import com.dot.gallery.docs.LocalDocsGallerySession
 import com.dot.gallery.docs.LocalDocsNavigator
 import com.dot.gallery.core.presentation.components.FilterKind
-import com.dot.gallery.core.presentation.components.SearchSheet
-import com.dot.gallery.core.presentation.util.sharedSearchBounds
 import com.dot.gallery.ui.core.icons.Albums
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /**
  * Minimal real shared-element scopes for standalone screens that require them
@@ -277,14 +279,11 @@ fun DocsSearchScene(state: String?) {
         if (query.isBlank()) emptyList()
         else media.filter { it.label.contains(query, ignoreCase = true) }
     }
-    // The screen search was opened on, dimmed behind the sheet until there are results.
-    DocsTimelineScene(null)
+    val pageHazeState = rememberHazeState()
+    // The screen search was opened on, blurred behind the islands.
+    Box(Modifier.hazeSource(pageHazeState)) { DocsTimelineScene(null) }
     DocsSharedScopes { sts, acs ->
-        SearchSheet(
-            expanded = query.isNotBlank(),
-            onDismiss = {},
-            modifier = Modifier.sharedSearchBounds(sts, acs),
-        ) {
+        CompositionLocalProvider(LocalHazeState provides pageHazeState) {
             SearchContent(
                 state = SearchState(
                     query = query,

@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 
 private const val SearchSharedBoundsKey = "search_screen_bounds"
 
-/** The floating search action and search destination share one container transition. */
+/** The floating search action grows into the search field: both are laid out at every size between. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedSearchBounds(
@@ -23,5 +23,6 @@ fun Modifier.sharedSearchBounds(
     sharedBounds(
         sharedContentState = rememberSharedContentState(SearchSharedBoundsKey),
         animatedVisibilityScope = animatedVisibilityScope,
+        resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
     )
 }

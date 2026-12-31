@@ -5,17 +5,17 @@
 
 package com.dot.gallery.feature.help.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import com.dot.gallery.core.presentation.components.SearchField
+import com.dot.gallery.core.presentation.components.SearchSheet
+import com.dot.gallery.core.presentation.components.SearchSheetList
+import com.dot.gallery.core.presentation.components.rememberSearchFocus
+import com.dot.gallery.core.presentation.util.sharedSearchBounds
 import com.dot.gallery.feature.help.domain.BasicHelpSearchEngine
 import com.dot.gallery.feature.help.domain.HelpRoute
 import com.dot.gallery.feature.help.domain.HelpSearchEngine
@@ -57,6 +57,7 @@ enum class HelpSearchScope(
 }
 
 /** Search across the help index, opened from Settings or from Help; results appear as the user types. */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SettingsSearchContent(
     scope: HelpSearchScope,
@@ -64,28 +65,32 @@ fun SettingsSearchContent(
     onQueryChange: (String) -> Unit,
     searchIndex: List<HelpSearchItem>,
     onNavigate: (HelpRoute) -> Unit,
-    onBack: () -> Unit,
-    focusRequester: FocusRequester,
+    onClose: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     searchEngine: HelpSearchEngine = BasicHelpSearchEngine,
 ) {
     val items = remember(searchIndex, scope) {
         if (scope == HelpSearchScope.Settings) HelpSearchIndex.forSettingsSearch(searchIndex) else searchIndex
     }
     val results = remember(query, items) { searchEngine.search(items, query, limit = 40) }
-    Column {
-        SearchField(
-            query = query,
-            onQueryChange = onQueryChange,
-            onClear = { onQueryChange("") },
-            onBack = onBack,
-            placeholder = stringResource(scope.hint),
-            focusRequester = focusRequester,
-        )
+    SearchSheet(
+        onBack = onClose,
+        onDismiss = onClose,
+        field = {
+            SearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                onClear = { onQueryChange("") },
+                onBack = onClose,
+                placeholder = stringResource(scope.hint),
+                focusRequester = rememberSearchFocus(enabled = true, sharedTransitionScope),
+                fieldModifier = Modifier.sharedSearchBounds(sharedTransitionScope, animatedVisibilityScope),
+            )
+        },
+    ) { contentPadding ->
         if (query.isNotBlank()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-            ) {
+            SearchSheetList(contentPadding) {
                 helpSearchResults(
                     results = results,
                     query = query,

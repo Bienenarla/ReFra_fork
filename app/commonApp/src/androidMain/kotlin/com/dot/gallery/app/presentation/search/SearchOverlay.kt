@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -23,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavBackStackEntry
 import com.dot.gallery.app.presentation.settings.SettingsSearch
@@ -31,13 +34,11 @@ import com.dot.gallery.core.LocalMediaSelector
 import com.dot.gallery.core.MediaLayer
 import com.dot.gallery.core.MediaSelector
 import com.dot.gallery.core.MediaSelectorImpl
-import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.core.presentation.util.Screen
 import com.dot.gallery.domain.model.MediaState
 import com.dot.gallery.domain.model.UriMedia
 import com.dot.gallery.feature.help.ui.HelpSearchScope
 import com.dot.gallery.feature.search.SearchScope
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.Flow
 import java.net.URLDecoder
 import java.util.UUID
@@ -169,15 +170,24 @@ fun SearchOverlay(
         if (running.kind == SearchKind.Photos) RunPhotoSearch(running)
     }
 
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(session) {
+        // Up front, or the keyboard stays until the field has faded out.
+        if (session == null && transition.currentState != null) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
+
     transition.AnimatedContent(
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        // No size animation, which would uncover the sheet from a corner.
+        transitionSpec = { fadeIn() togetherWith fadeOut() using null },
     ) { shown ->
         if (shown == null) return@AnimatedContent
         CompositionLocalProvider(
             LocalMediaLayer provides MediaLayer.Search,
             LocalMediaSelector provides shown.selector,
-            // The screen behind has its own blur source, which must not show through these bars.
-            LocalHazeState provides rememberHazeState(),
         ) {
             savedState.SaveableStateProvider(shown.id) {
                 when (shown.kind) {

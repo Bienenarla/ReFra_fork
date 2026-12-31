@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -56,6 +57,7 @@ import com.dot.gallery.domain.settings.SettingsKeys
 import com.dot.gallery.ui.theme.ComponentSize
 import com.dot.gallery.ui.theme.GalleryChrome
 import com.dot.gallery.ui.theme.Spacing
+import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.LocalHazeBlurStyle
 import com.dot.gallery.core.ui.generated.resources.Res
 import com.dot.gallery.core.ui.generated.resources.search_media
@@ -76,21 +78,25 @@ internal val GalleryIndicatorSpring = spring<Float>(
 
 /** Blurred floating surface shared by the dock, its search action and the wide-window rail. */
 @Composable
-fun galleryFloatingSurface(shape: Shape = CircleShape): Modifier {
+fun galleryFloatingSurface(
+    shape: Shape = CircleShape,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    style: HazeBlurStyle = LocalHazeBlurStyle.current,
+): Modifier {
     val allowBlur by rememberPreference(SettingsKeys.allowBlur.withDefault(supportsBlur))
     // A translucent base under the blur (the reference uses an 80% surface plus blur) keeps the
     // controls visible even where the blur has no content behind it to sample.
     val backgroundModifier = if (allowBlur) {
-        Modifier.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f))
+        Modifier.background(containerColor.copy(alpha = 0.6f))
     } else {
-        Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.background(containerColor)
     }
     return Modifier
         .clip(shape)
         .then(backgroundModifier)
         .hazeEffectScaled(
             state = LocalHazeState.current,
-            style = LocalHazeBlurStyle.current,
+            style = style,
         )
 }
 

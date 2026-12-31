@@ -5,122 +5,158 @@
 
 package com.dot.gallery.core.presentation.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-
-/** Share of the height a sheet may take while the screen behind it stays visible. */
-private const val CompactHeightFraction = 0.72f
-private val CompactMinHeight = 200.dp
-private val SheetCornerRadius = 28.dp
-
-/** Dimmed strip kept between the compact sheet and the keyboard, so there is somewhere to tap. */
-private val KeyboardGap = 32.dp
+import androidx.compose.ui.unit.IntOffset
+import com.dot.gallery.core.presentation.util.LocalHazeState
+import com.dot.gallery.ui.theme.Spacing
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /**
- * The sheet search drops down from the top, over the screen it was opened on. It starts compact,
- * no taller than its [content] needs, and fills the screen once [expanded]. Tapping beside it
- * calls [onDismiss].
+ * What every search is shown in: islands floating on the blurred screen it was opened on.
  *
- * The content is laid out once at its final size and only the sheet's edge moves, in the draw
- * phase, so growing and shrinking never measures a photo grid again for each frame.
+ * It is built like the viewer's details panel, with one blur for the whole sheet and only a
+ * translucent tint ([GalleryGlass.island][com.dot.gallery.ui.theme.GalleryGlass.island]) for what
+ * lies on it. The [field] sits at the bottom, where the search button was, and rides on the
+ * keyboard. The [content] ends at it: lists use [SearchSheetList], while a photo grid may fill the
+ * sheet and scroll behind the field with the padding it is given, which leaves the keyboard out so
+ * that opening it never lays the photos out again.
  *
- * [modifier] applies to the sheet itself, not to the dimmed area around it.
+ * The screen to blur is the source of the surrounding [LocalHazeState]; inside the sheet the local
+ * holds a state of its own, for the islands the content scrolls behind.
+ *
+ * @param onBack called for the back gesture.
+ * @param onDismiss called for a tap on the free area above the content.
+ * @param showField false while something else needs the bottom edge, such as the selection bar.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SearchSheet(
-    expanded: Boolean,
+    onBack: () -> Unit,
     onDismiss: () -> Unit,
+    field: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    keyboardHeight: Dp = 0.dp,
-    content: @Composable () -> Unit,
+    showField: Boolean = true,
+    content: @Composable BoxScope.(contentPadding: PaddingValues) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f))
-                .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
-        )
+    // Before the content, so its own back handling goes first.
+    BackHandler(onBack = onBack)
 
-        val compactHeight = minOf(maxHeight * CompactHeightFraction, maxHeight - keyboardHeight - KeyboardGap)
-            .coerceIn(minOf(CompactMinHeight, maxHeight), maxHeight)
-        val fullHeight = constraints.maxHeight
-        var height by remember { mutableIntStateOf(0) }
-        val edge = remember { Animatable(0f) }
-        LaunchedEffect(height) {
-            if (edge.value == 0f) edge.snapTo(height.toFloat())
-            else edge.animateTo(height.toFloat(), spring(stiffness = Spring.StiffnessMediumLow))
-        }
-
-        val outline = remember { Path() }
-        fun outlineOf(size: Size, cornerRadius: Float): Path {
-            // Until the first height is known there is nothing to animate from.
-            val bottom = if (edge.value > 0f) edge.value else size.height
-            // The corners straighten over the last stretch, as the edge reaches the screen's own.
-            val corner = CornerRadius(cornerRadius.coerceAtMost((fullHeight - bottom).coerceAtLeast(0f)))
-            outline.rewind()
-            outline.addRoundRect(
-                RoundRect(
-                    rect = Rect(0f, 0f, size.width, bottom),
-                    bottomLeft = corner,
-                    bottomRight = corner,
-                )
+    // Lighter than the islands in dark themes, pure black included, and darker in the light one.
+    val backdrop = MaterialTheme.colorScheme.surfaceContainerHighest
+    val edges = ScaffoldDefaults.contentWindowInsets
+    val keyboard = WindowInsets.ime.exclude(WindowInsets.navigationBars)
+    Box(
+        modifier
+            .fillMaxSize()
+            .hazeBlur(
+                input = HazeInput.Backdrop(LocalHazeState.current),
+                style = HazeMaterials.thin(containerColor = backdrop)
+                    // With blur turned off nothing may show through.
+                    .then { fallbackColorEffect(HazeColorEffect.tint(backdrop)) },
             )
-            return outline
-        }
-
-        val sheetColor = MaterialTheme.colorScheme.surface
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .then(if (expanded) Modifier.height(maxHeight) else Modifier.heightIn(max = compactHeight))
-                .onSizeChanged { height = it.height }
-                .drawWithContent {
-                    val sheet = outlineOf(size, SheetCornerRadius.toPx())
-                    // Reaches past the content while the sheet shrinks, until the edge catches up.
-                    drawPath(sheet, sheetColor)
-                    clipPath(sheet) { this@drawWithContent.drawContent() }
+            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
+    ) {
+        CompositionLocalProvider(LocalHazeState provides rememberHazeState()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                bottomBar = {
+                    AnimatedVisibility(
+                        visible = showField,
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(edges.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                                // Only moved, not padded: the content keeps its place meanwhile.
+                                .offset { IntOffset(0, -keyboard.getBottom(this)) },
+                            contentAlignment = Alignment.BottomCenter,
+                        ) { field() }
+                    }
+                },
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(edges.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                        .consumeWindowInsets(WindowInsets.navigationBars),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    content(PaddingValues(bottom = padding.calculateBottomPadding()))
                 }
-                // Taps between the controls belong to the sheet, not to the screen behind it.
-                .pointerInput(Unit) { detectTapGestures { } }
-                .consumeWindowInsets(if (expanded) WindowInsets() else WindowInsets.navigationBars)
-        ) {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                content()
             }
         }
     }
+}
+
+/** A list on a [SearchSheet]: as tall as its rows, and always above the field and the keyboard. */
+@Composable
+fun SearchSheetList(
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxWidth()
+            .imePadding()
+            .hazeSource(LocalHazeState.current)
+            // Taps between the rows belong to the list and do not dismiss the sheet.
+            .pointerInput(Unit) { detectTapGestures { } },
+        contentPadding = PaddingValues(
+            top = Spacing.Small,
+            bottom = Spacing.Small + contentPadding.calculateBottomPadding(),
+        ),
+        content = content,
+    )
+}
+
+/** An island on a [SearchSheet] that content scrolls behind, such as the field. */
+@Composable
+fun searchFloatingSurface(shape: Shape = CircleShape): Modifier {
+    val color = MaterialTheme.colorScheme.surface
+    return galleryFloatingSurface(shape, color, HazeMaterials.thin(containerColor = color))
 }

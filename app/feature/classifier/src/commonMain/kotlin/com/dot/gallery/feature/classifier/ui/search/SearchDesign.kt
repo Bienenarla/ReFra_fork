@@ -78,7 +78,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dot.gallery.core.presentation.components.LocalMediaImageRenderer
-import com.dot.gallery.core.presentation.components.galleryFloatingSurface
+import com.dot.gallery.core.presentation.components.searchFloatingSurface
 import com.dot.gallery.data.entity.SmartScanStatus
 import com.dot.gallery.domain.model.LocationMedia
 import com.dot.gallery.domain.util.getUri
@@ -103,6 +103,7 @@ import com.dot.gallery.feature.classifier.ui.components.CategoryCarouselItem
 import com.dot.gallery.feature.classifier.ui.components.CategoryCover
 import com.dot.gallery.feature.classifier.ui.components.CategoryProgressCard
 import com.dot.gallery.ui.theme.ComponentSize
+import com.dot.gallery.ui.theme.GalleryGlass
 import com.dot.gallery.ui.theme.Spacing
 import org.jetbrains.compose.resources.stringResource
 
@@ -186,7 +187,7 @@ internal fun SearchHistoryChip(
         modifier = modifier
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(GalleryGlass.island)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onRemove,
@@ -268,12 +269,13 @@ internal fun SearchFilterChip(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = GalleryGlass.island,
 ) {
     Box(
         modifier = modifier
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(containerColor)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = Spacing.Medium),
         contentAlignment = Alignment.Center,
@@ -431,7 +433,7 @@ private fun SearchTypeTile(entry: SearchTypeEntry, modifier: Modifier = Modifier
         modifier = modifier
             .heightIn(min = 64.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(GalleryGlass.island)
             .clickable(role = Role.Button, onClick = entry.onClick)
             .padding(horizontal = 12.dp, vertical = Spacing.Small),
         verticalAlignment = Alignment.CenterVertically,
@@ -525,6 +527,13 @@ internal fun SearchRowImage(model: Any?, signature: Any?, shape: Shape = Rounded
     )
 }
 
+/** Rows of one group share an outline: round at its ends, almost square between them. */
+internal fun searchRowShape(index: Int, count: Int): Shape {
+    val top = if (index == 0) 24.dp else 8.dp
+    val bottom = if (index == count - 1) 24.dp else 8.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
 /**
  * Suggestion list row: leading glyph or photo, title and subtitle, and an optional arrow that
  * copies the suggestion into the field without searching.
@@ -534,6 +543,7 @@ internal fun SearchSuggestionRow(
     title: String,
     subtitle: String?,
     onClick: () -> Unit,
+    shape: Shape,
     leading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onFill: (() -> Unit)? = null,
@@ -541,6 +551,9 @@ internal fun SearchSuggestionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = Spacing.ScreenHorizontal, vertical = 1.dp)
+            .clip(shape)
+            .background(GalleryGlass.island)
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = Spacing.Medium, end = Spacing.ExtraSmall),
@@ -586,7 +599,7 @@ internal fun SearchSuggestionRow(
 
 /**
  * Frosted dock over the results: the sort toggle for relevance searches and the result count.
- * Uses the same floating surface as the navigation dock so the grid shows through it.
+ * An island like the field below it, so the grid shows through both alike.
  */
 @Composable
 internal fun SearchResultsDock(
@@ -599,7 +612,7 @@ internal fun SearchResultsDock(
     val shape = RoundedCornerShape(32.dp)
     Row(
         modifier = modifier
-            .then(galleryFloatingSurface(shape))
+            .then(searchFloatingSurface(shape))
             .heightIn(min = 64.dp)
             .padding(Spacing.Small),
         verticalAlignment = Alignment.CenterVertically,
@@ -777,11 +790,8 @@ internal fun SearchLoadingState(status: String, modifier: Modifier = Modifier) {
 /** Placeholder tiles shown under the loading indicator while a search runs. */
 @Composable
 internal fun SearchSkeletonGrid(modifier: Modifier = Modifier) {
-    val shades = listOf(
-        MaterialTheme.colorScheme.surfaceContainerHigh,
-        MaterialTheme.colorScheme.surfaceContainer,
-        MaterialTheme.colorScheme.surfaceContainerLow,
-    )
+    val island = GalleryGlass.island
+    val shades = listOf(1f, 0.7f, 0.4f).map { island.copy(alpha = island.alpha * it) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -818,7 +828,10 @@ internal fun SearchMessageState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = Spacing.ExtraLarge, end = Spacing.ExtraLarge, top = 88.dp, bottom = Spacing.ExtraLarge),
+            .padding(horizontal = Spacing.ScreenHorizontal, vertical = Spacing.Small)
+            .clip(RoundedCornerShape(24.dp))
+            .background(GalleryGlass.island)
+            .padding(Spacing.Large),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

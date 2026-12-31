@@ -86,6 +86,7 @@ import com.dot.gallery.core.LocalScrollToTop
 import com.dot.gallery.core.ScrollToTopController
 import com.dot.gallery.core.LocalViewerDismissBridge
 import com.dot.gallery.core.ViewerDismissBridge
+import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.feature.viewer.components.media.ViewerDismissExitVisual
 import com.dot.gallery.feature.viewer.components.media.ViewerDismissFlightLayer
 import com.dot.gallery.core.presentation.util.NavigationItem
@@ -116,6 +117,8 @@ import com.dot.gallery.generated.resources.Res
 import com.dot.gallery.generated.resources.library
 import com.dot.gallery.generated.resources.nav_albums
 import com.dot.gallery.generated.resources.nav_timeline
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 
 internal fun navigationRailSlideOffset(
@@ -368,6 +371,9 @@ fun AppBarContainer(
             overlayDismissBridge.flight = null
         }
     }
+    // The whole page as search blurs it. Pages keep their own source for their bars; this one costs
+    // nothing until something asks for it.
+    val pageHazeState = rememberHazeState()
     // Render the content exactly once. Toggling "use material navigation" must only swap the
     // navigation bars below, not the whole app content. Previously content() was nested inside
     // both the useOldNavbar and !useOldNavbar AnimatedVisibility blocks, so flipping the setting
@@ -391,7 +397,8 @@ fun AppBarContainer(
                             modifier = Modifier
                                 .padding(start = animatedPadding)
                                 .then(railPaneModifier)
-                                .then(contentIsolationModifier),
+                                .then(contentIsolationModifier)
+                                .hazeSource(pageHazeState),
                         ) {
                             CompositionLocalProvider(
                                 LocalGalleryPaneChrome provides (railPane || LocalGalleryPaneChrome.current),
@@ -522,9 +529,9 @@ fun AppBarContainer(
                                 onClick = onNavItemSelected,
                                 onSearchClick = openSearch,
                                 showDestinations = anySelectedRoute && !useOldNavbar,
-                                // Only the visible navigation owns the search bounds key.
-                                sharedTransitionScope = this@SharedTransitionLayout
-                                    .takeIf { showMaterialNavbar || showSearchButton },
+                                // Either the dock or the rail owns the search bounds key. The dock keeps
+                                // it while it leaves, or the button could not grow into the field.
+                                sharedTransitionScope = this@SharedTransitionLayout.takeIf { !showNavRail },
                                 animatedVisibilityScope = this,
                             )
                         }
@@ -537,6 +544,7 @@ fun AppBarContainer(
                             CompositionLocalProvider(
                                 // A selection made in search takes the rail over, like any other.
                                 LocalGalleryRailSelectionHost provides railSelectionHost.takeIf { floatingRail },
+                                LocalHazeState provides pageHazeState,
                             ) {
                                 searchContent(this@SharedTransitionLayout)
                             }

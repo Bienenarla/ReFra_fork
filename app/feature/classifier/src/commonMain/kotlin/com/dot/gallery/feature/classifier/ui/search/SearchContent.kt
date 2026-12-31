@@ -5,6 +5,8 @@
 
 package com.dot.gallery.feature.classifier.ui.search
 
+import com.dot.gallery.core.presentation.components.SearchSheet
+import com.dot.gallery.core.presentation.components.SearchSheetList
 import com.dot.gallery.core.presentation.components.selectionAwareBottomPadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
@@ -31,10 +33,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -52,9 +54,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,9 +68,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +92,7 @@ import com.dot.gallery.core.presentation.components.rememberMosaicMonthSegments
 import com.dot.gallery.core.presentation.components.rememberMosaicPinchZoomState
 import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.core.presentation.util.selectedMedia
+import com.dot.gallery.core.presentation.util.sharedSearchBounds
 import com.dot.gallery.core.ui.settings.rememberPreference
 import com.dot.gallery.core.ui.util.rememberedDerivedState
 import com.dot.gallery.data.model.MediaMetadataState
@@ -151,8 +151,8 @@ import com.dot.gallery.feature.classifier.generated.resources.visual_search
 enum class SearchPhase {
     Home, Typing, Searching, Error, NoResults, Results;
 
-    /** Before a search runs, the screen search was opened on stays visible behind it. */
-    val fillsScreen: Boolean get() = this != Home && this != Typing
+    /** Whether a search was run for what is in the field, rather than suggesting one. */
+    val hasSearched: Boolean get() = this != Home && this != Typing
 }
 
 /** Pure mapping from the result pipeline and query to the visible [SearchPhase]. */
@@ -166,8 +166,7 @@ fun searchPhase(results: SearchResultsState, query: String): SearchPhase = when 
 }
 
 /**
- * Photo search, shown inside a [com.dot.gallery.core.presentation.components.SearchSheet]:
- * search bar, the browse home, typed suggestions and the result grids (grid or mosaic) with a
+ * Photo search on a [SearchSheet]: the search field, the browse home, typed suggestions and the result grids (grid or mosaic) with a
  * floating sort dock.
  *
  * App shell collects the [state] from the search ViewModel and supplies:
@@ -203,12 +202,9 @@ fun SearchContent(
     val shouldClearOnBack = shouldClearSearchOnBack(query, selectedImageMedia != null)
     val searchHistory by rememberPreference(SettingsKeys.searchHistory)
 
-    BackHandler(enabled = shouldClearOnBack) {
-        actions.onClearQuery()
-    }
-
     val autoOpenKeyboard by rememberPreference(SettingsKeys.autoOpenSearchKeyboard)
-    val searchFieldFocus = rememberSearchFocus(enabled = autoOpenKeyboard, sharedTransitionScope)
+    var openKeyboard by remember { mutableStateOf(true) }
+    val searchFieldFocus = rememberSearchFocus(enabled = autoOpenKeyboard && openKeyboard, sharedTransitionScope)
 
     // Image-to-image search UI state
     var showPickerSheet by rememberSaveable { mutableStateOf(false) }
@@ -225,12 +221,23 @@ fun SearchContent(
     val suggestionProviders = rememberSearchSuggestionProviders()
     val phase = searchPhase(searchResults, query)
 
-    Scaffold(
-        // The sheet around the content draws the background.
-        containerColor = Color.Transparent,
-        contentColor = LocalContentColor.current,
-        topBar = {
-            SearchTopBar(
+    // The results get the whole sheet, so the keyboard leaves once there are any.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(phase.hasSearched) {
+        if (phase.hasSearched) {
+            openKeyboard = false
+            focusManager.clearFocus()
+        }
+    }
+    val isSelectionActive by LocalMediaSelector.current.isSelectionActive.collectAsStateWithLifecycle()
+    val onBack = if (shouldClearOnBack) actions.onClearQuery else actions.onBack
+
+    SearchSheet(
+        onBack = onBack,
+        onDismiss = actions.onBack,
+        showField = !isSelectionActive,
+        field = {
+            SearchSheetField(
                 query = query,
                 selectedImageMedia = selectedImageMedia,
                 canSearchByImage = state.isModelAvailable && selectedImageMedia == null &&
@@ -238,134 +245,133 @@ fun SearchContent(
                 isModelAvailable = state.isModelAvailable,
                 scope = state.scope,
                 focusRequester = searchFieldFocus,
-                onBack = if (shouldClearOnBack) actions.onClearQuery else actions.onBack,
+                fieldModifier = Modifier.sharedSearchBounds(sharedTransitionScope, animatedContentScope),
+                onBack = onBack,
                 actions = actions,
                 onPreviewImage = { showPreviewDialog = true },
                 onPickImage = { showPickerSheet = true },
             )
-        }
+        },
     ) { contentPadding ->
-        Box(
-            modifier = Modifier
-                .padding(contentPadding)
-                .fillMaxSize(),
-        ) {
-            AnimatedContent(
-                targetState = phase,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "searchPhase",
-            ) { currentPhase ->
-                when (currentPhase) {
-                    SearchPhase.Home -> SearchHome(
-                        state = state,
-                        actions = actions,
-                        recentHistory = recentHistory,
-                        suggestionProviders = suggestionProviders,
-                        showPromo = !state.isModelAvailable && !promoDismissed,
-                        onDismissPromo = { promoDismissed = true },
-                    )
+        AnimatedContent(
+            targetState = phase,
+            // Every phase ends at the field, whatever its height.
+            transitionSpec = { fadeIn() togetherWith fadeOut() using null },
+            contentAlignment = Alignment.BottomCenter,
+            label = "searchPhase",
+        ) { currentPhase ->
+            when (currentPhase) {
+                SearchPhase.Home -> SearchHome(
+                    state = state,
+                    actions = actions,
+                    recentHistory = recentHistory,
+                    suggestionProviders = suggestionProviders,
+                    showPromo = !state.isModelAvailable && !promoDismissed,
+                    onDismissPromo = { promoDismissed = true },
+                    contentPadding = contentPadding,
+                )
 
-                    SearchPhase.Typing -> SearchTyping(
-                        state = state,
-                        actions = actions,
-                        historyMatches = historyMatches,
-                        tipsContent = tipsContent,
-                    )
+                SearchPhase.Typing -> SearchTyping(
+                    state = state,
+                    actions = actions,
+                    historyMatches = historyMatches,
+                    tipsContent = tipsContent,
+                    contentPadding = contentPadding,
+                )
 
-                    SearchPhase.Searching -> SearchStateColumn(state.searchIndexerState) {
-                        item(key = "search_loading") {
-                            SearchLoadingState(
-                                // While the device itself is still being searched, that is the news.
-                                status = waitingLabel(searchResults.pending)
-                                    ?.takeIf { SearchSourceKind.Library !in searchResults.pending }
-                                    ?.let { stringResource(it) }
-                                    ?: stringResource(Res.string.search_searching, state.searchableMediaIds.size)
-                            )
-                        }
-                        item(key = "search_skeleton") { SearchSkeletonGrid() }
-                    }
-
-                    SearchPhase.Error -> SearchStateColumn(state.searchIndexerState) {
-                        item(key = "search_error") {
-                            SearchMessageState(
-                                icon = Icons.Outlined.ErrorOutline,
-                                title = stringResource(Res.string.search_error_title),
-                                body = searchResults.results.error,
-                                iconContainer = MaterialTheme.colorScheme.errorContainer,
-                                iconTint = MaterialTheme.colorScheme.onErrorContainer,
-                            ) {
-                                Button(onClick = actions.onRetrySearch) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(Spacing.Small))
-                                    Text(stringResource(Res.string.search_try_again))
-                                }
-                            }
-                        }
-                    }
-
-                    SearchPhase.NoResults -> SearchStateColumn(state.searchIndexerState) {
-                        item(key = "empty_results") {
-                            SearchNoResults(
-                                state = state,
-                                actions = actions,
-                                onPickImage = { showPickerSheet = true },
-                            )
-                        }
-                        if (tipsContent != null) {
-                            item(key = "empty_help_tips") { tipsContent() }
-                        }
-                    }
-
-                    SearchPhase.Results -> if (state.searchResults.results.media.isEmpty()) {
-                        // Only text-in-photos matches: the media grid would show its empty state
-                        // and drop everything around it, so list the matches and tips instead.
-                        SearchStateColumn(state.searchIndexerState) {
-                            item(key = "text_matches") {
-                                TextInPhotosSection(
-                                    matches = state.searchResults.textMatches,
-                                    otherCount = 0,
-                                    onOpen = { actions.onOpenTextMatch(it.media.id) },
-                                )
-                            }
-                            item(key = "search_status") {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(Spacing.Medium),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    SearchStatusPill(
-                                        pending = searchResults.pending,
-                                        failed = searchResults.failed,
-                                        onRetry = actions.onRetrySearch,
-                                    )
-                                }
-                            }
-                            if (tipsContent != null) {
-                                item(key = "help_tips") { tipsContent() }
-                            }
-                        }
-                    } else {
-                        SearchResults(
-                            state = state,
-                            actions = actions,
-                            contentPadding = contentPadding,
-                            isScrolling = isScrolling,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedContentScope = animatedContentScope,
-                            tipsContent = tipsContent,
-                            lastCellIndex = lastCellIndex,
-                            lastMosaicCellIndex = lastMosaicCellIndex,
+                SearchPhase.Searching -> SearchStateColumn(state.searchIndexerState, contentPadding) {
+                    item(key = "search_loading") {
+                        SearchLoadingState(
+                            // While the device itself is still being searched, that is the news.
+                            status = waitingLabel(searchResults.pending)
+                                ?.takeIf { SearchSourceKind.Library !in searchResults.pending }
+                                ?.let { stringResource(it) }
+                                ?: stringResource(Res.string.search_searching, state.searchableMediaIds.size)
                         )
                     }
+                    item(key = "search_skeleton") { SearchSkeletonGrid() }
+                }
+
+                SearchPhase.Error -> SearchStateColumn(state.searchIndexerState, contentPadding) {
+                    item(key = "search_error") {
+                        SearchMessageState(
+                            icon = Icons.Outlined.ErrorOutline,
+                            title = stringResource(Res.string.search_error_title),
+                            body = searchResults.results.error,
+                            iconContainer = MaterialTheme.colorScheme.errorContainer,
+                            iconTint = MaterialTheme.colorScheme.onErrorContainer,
+                        ) {
+                            Button(onClick = actions.onRetrySearch) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(Spacing.Small))
+                                Text(stringResource(Res.string.search_try_again))
+                            }
+                        }
+                    }
+                }
+
+                SearchPhase.NoResults -> SearchStateColumn(state.searchIndexerState, contentPadding) {
+                    item(key = "empty_results") {
+                        SearchNoResults(
+                            state = state,
+                            actions = actions,
+                            onPickImage = { showPickerSheet = true },
+                        )
+                    }
+                    if (tipsContent != null) {
+                        item(key = "empty_help_tips") { tipsContent() }
+                    }
+                }
+
+                SearchPhase.Results -> if (state.searchResults.results.media.isEmpty()) {
+                    // Only text-in-photos matches: the media grid would show its empty state
+                    // and drop everything around it, so list the matches and tips instead.
+                    SearchStateColumn(state.searchIndexerState, contentPadding) {
+                        item(key = "text_matches") {
+                            TextInPhotosSection(
+                                matches = state.searchResults.textMatches,
+                                otherCount = 0,
+                                onOpen = { actions.onOpenTextMatch(it.media.id) },
+                            )
+                        }
+                        item(key = "search_status") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(Spacing.Medium),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SearchStatusPill(
+                                    pending = searchResults.pending,
+                                    failed = searchResults.failed,
+                                    onRetry = actions.onRetrySearch,
+                                )
+                            }
+                        }
+                        if (tipsContent != null) {
+                            item(key = "help_tips") { tipsContent() }
+                        }
+                    }
+                } else {
+                    SearchResults(
+                        state = state,
+                        actions = actions,
+                        contentPadding = contentPadding,
+                        isScrolling = isScrolling,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedContentScope = animatedContentScope,
+                        tipsContent = tipsContent,
+                        lastCellIndex = lastCellIndex,
+                        lastMosaicCellIndex = lastMosaicCellIndex,
+                    )
                 }
             }
-            val selector = LocalMediaSelector.current
-            val selectedMedia = selector.selectedMedia.collectAsStateWithLifecycle()
-            val selectedMediaList by selectedMedia(
-                media = searchResults.results.media,
-                selectedSet = selectedMedia
-            )
-            selectionSheetContent(searchResults.results, selectedMediaList)
         }
+        val selector = LocalMediaSelector.current
+        val selectedMedia = selector.selectedMedia.collectAsStateWithLifecycle()
+        val selectedMediaList by selectedMedia(
+            media = searchResults.results.media,
+            selectedSet = selectedMedia
+        )
+        selectionSheetContent(searchResults.results, selectedMediaList)
 
         // Image search picker bottom sheet
         if (showPickerSheet) {
@@ -396,21 +402,23 @@ fun SearchContent(
     }
 }
 
-/** The search field, with the picked photo or image search in its slots, and the scope below. */
+/** The search field, with the picked photo or image search in its slots, and the scope above. */
 @Composable
-private fun SearchTopBar(
+private fun SearchSheetField(
     query: String,
     selectedImageMedia: UriMedia?,
     canSearchByImage: Boolean,
     isModelAvailable: Boolean,
     scope: String?,
     focusRequester: FocusRequester,
+    fieldModifier: Modifier,
     onBack: () -> Unit,
     actions: SearchActions,
     onPreviewImage: () -> Unit,
     onPickImage: () -> Unit,
 ) {
-    Column {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (scope != null) SearchScopeChip(scope = scope, onRemove = actions.onSearchEverywhere)
         SearchField(
             query = query,
             onQueryChange = { actions.onQueryChange(it, false) },
@@ -422,6 +430,7 @@ private fun SearchTopBar(
                 else -> stringResource(Res.string.search_placeholder_basic)
             },
             focusRequester = focusRequester,
+            fieldModifier = fieldModifier,
             onSearch = { if (query.isNotBlank()) actions.onSubmitSearch(query) },
             leadingIcon = selectedImageMedia?.let { media ->
                 {
@@ -444,7 +453,6 @@ private fun SearchTopBar(
                 }
             },
         )
-        if (scope != null) SearchScopeChip(scope = scope, onRemove = actions.onSearchEverywhere)
     }
 }
 
@@ -470,9 +478,10 @@ private fun SearchScopeChip(scope: String, onRemove: () -> Unit) {
 @Composable
 private fun SearchStateColumn(
     indexerState: SearchIndexerState,
+    contentPadding: PaddingValues,
     content: LazyListScope.() -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    SearchSheetList(contentPadding) {
         if (indexerState.isIndexing) {
             item(key = "search_index_status") { SearchIndexStatusCard(indexerState) }
         }
@@ -511,6 +520,7 @@ private fun SearchHome(
     suggestionProviders: List<SearchSuggestionProvider>,
     showPromo: Boolean,
     onDismissPromo: () -> Unit,
+    contentPadding: PaddingValues,
 ) {
     val visualSearchLabel = stringResource(Res.string.visual_search)
     val seeAll = stringResource(Res.string.search_see_all)
@@ -528,10 +538,7 @@ private fun SearchHome(
     val visibleHistory = if (showVisualHistory) recentHistory else recentHistory.filter { it.mediaId == null }
     val suggestions = suggestionProviders.flatMap { it.suggestions }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = Spacing.ExtraLarge),
-    ) {
+    SearchSheetList(contentPadding) {
         if (state.searchIndexerState.isIndexing) {
             item(key = "search_index_status") { SearchIndexStatusCard(state.searchIndexerState) }
         }
@@ -677,14 +684,13 @@ private fun SearchTyping(
     actions: SearchActions,
     historyMatches: List<SearchHistory>,
     tipsContent: (@Composable () -> Unit)?,
+    contentPadding: PaddingValues,
 ) {
     val query = state.query.trim()
     val recentLabel = stringResource(Res.string.search_suggestion_recent)
     val placeLabel = stringResource(Res.string.search_suggestion_place)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = Spacing.Small, bottom = Spacing.ExtraLarge),
-    ) {
+    val rowCount = 1 + historyMatches.size + state.typedSuggestions.size
+    SearchSheetList(contentPadding) {
         if (state.searchIndexerState.isIndexing) {
             item(key = "search_index_status") { SearchIndexStatusCard(state.searchIndexerState) }
         }
@@ -695,24 +701,28 @@ private fun SearchTyping(
                     if (state.isModelAvailable) Res.string.search_suggestion_smart else Res.string.search_suggestion_text
                 ),
                 onClick = { actions.onSubmitSearch(query) },
+                shape = searchRowShape(0, rowCount),
                 leading = { SearchRowIcon(Icons.Outlined.Search) },
             )
         }
-        items(items = historyMatches, key = { "typed_history_${it.query.lowercase()}" }) { entry ->
+        itemsIndexed(historyMatches, key = { _, entry -> "typed_history_${entry.query.lowercase()}" }) { index, entry ->
             SearchSuggestionRow(
                 title = entry.query,
                 subtitle = recentLabel,
                 onClick = { actions.onQueryChange(entry.query, true) },
                 onFill = { actions.onQueryChange(entry.query, false) },
+                shape = searchRowShape(1 + index, rowCount),
                 leading = { SearchRowIcon(Icons.Outlined.History) },
             )
         }
-        items(items = state.typedSuggestions, key = { it.key }) { suggestion ->
+        itemsIndexed(state.typedSuggestions, key = { _, suggestion -> suggestion.key }) { index, suggestion ->
+            val shape = searchRowShape(1 + historyMatches.size + index, rowCount)
             when (suggestion) {
                 is TypedSearchSuggestion.Category -> SearchSuggestionRow(
                     title = suggestion.title,
                     subtitle = stringResource(Res.string.search_suggestion_category, suggestion.item.mediaCount),
                     onClick = { actions.onOpenCategory(suggestion.item.id) },
+                    shape = shape,
                     leading = {
                         val thumbnail = suggestion.item.thumbnailMedia
                         if (thumbnail != null) {
@@ -727,6 +737,7 @@ private fun SearchTyping(
                     title = suggestion.title,
                     subtitle = placeLabel,
                     onClick = { openLocation(actions, suggestion.location) },
+                    shape = shape,
                     leading = { SearchRowIcon(Icons.Outlined.LocationOn) },
                 )
 
@@ -737,6 +748,7 @@ private fun SearchTyping(
                         suggestion.album.count.toInt()
                     ),
                     onClick = { actions.onOpenAlbum(suggestion.album.id, suggestion.album.label) },
+                    shape = shape,
                     leading = {
                         if (suggestion.album.uri.toString().isNotEmpty()) {
                             SearchRowImage(model = suggestion.album.uri.toString(), signature = suggestion.album.uri)
@@ -793,7 +805,11 @@ private fun SearchNoResults(
                 verticalArrangement = Arrangement.spacedBy(Spacing.Small),
             ) {
                 tryTerms.forEach { term ->
-                    SearchFilterChip(label = term, onClick = { actions.onSubmitSearch(term) })
+                    SearchFilterChip(
+                        label = term,
+                        onClick = { actions.onSubmitSearch(term) },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
                 }
             }
         }
@@ -1007,7 +1023,7 @@ private fun SearchResults(
             visible = !isSelectionActive,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = Spacing.Medium),
+                .padding(bottom = contentPadding.calculateBottomPadding()),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
         ) {

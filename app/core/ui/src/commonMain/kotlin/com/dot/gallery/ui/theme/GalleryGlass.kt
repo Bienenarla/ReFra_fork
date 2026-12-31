@@ -29,6 +29,11 @@ object GalleryGlass {
             MaterialTheme.colorScheme.surface.copy(alpha = 0.70f)
         }
 
+    /** Row, chip or tile on the search sheet's blur; never blurred again. */
+    val island: Color
+        @Composable
+        get() = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
+
     /** Round buttons sitting on a transparent bar; no blur of their own. */
     val chrome: Color
         @Composable

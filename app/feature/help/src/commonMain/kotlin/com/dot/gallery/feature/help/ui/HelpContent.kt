@@ -52,6 +52,7 @@ import com.dot.gallery.core.presentation.components.GalleryPageTopBar
 import com.dot.gallery.core.presentation.components.rememberScrolledUnderTopBar
 import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.ui.theme.GalleryChrome
+import com.dot.gallery.ui.theme.GalleryGlass
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.lazy.rememberLazyListState
 
@@ -183,7 +184,8 @@ internal fun LazyListScope.helpSearchResults(
                         icon = item.icon,
                         onClick = { onClick(item) },
                         screenPosition = Position.Alone
-                    )
+                    ),
+                    backgroundColor = GalleryGlass.island,
                 )
             }
         }

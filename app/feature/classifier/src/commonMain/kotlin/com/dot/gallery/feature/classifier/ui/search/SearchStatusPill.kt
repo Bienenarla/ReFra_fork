@@ -110,7 +110,7 @@ internal fun SearchStatusPill(
         val current = shown ?: return@AnimatedVisibility
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
             Row(

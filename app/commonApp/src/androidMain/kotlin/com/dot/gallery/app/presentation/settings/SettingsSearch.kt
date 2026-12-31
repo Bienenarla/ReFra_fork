@@ -16,10 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dot.gallery.app.presentation.search.AppSearchSheet
 import com.dot.gallery.core.LocalEventHandler
 import com.dot.gallery.core.navigate
-import com.dot.gallery.core.presentation.components.rememberSearchFocus
 import com.dot.gallery.feature.help.data.ChangelogRepository
 import com.dot.gallery.feature.help.domain.HelpSearchIndex
 import com.dot.gallery.feature.help.domain.HelpSearchItem
@@ -53,21 +51,15 @@ fun SettingsSearch(
     }
     var query by rememberSaveable { mutableStateOf("") }
 
-    AppSearchSheet(
-        expanded = query.isNotBlank(),
+    SettingsSearchContent(
+        scope = scope,
+        query = query,
+        onQueryChange = { query = it },
+        searchIndex = searchIndex,
+        onNavigate = { route -> eventHandler.navigate(route.toScreenRoute()) },
         onClose = onClose,
         sharedTransitionScope = sharedTransitionScope,
         animatedVisibilityScope = animatedContentScope,
-    ) { close ->
-        SettingsSearchContent(
-            scope = scope,
-            query = query,
-            onQueryChange = { query = it },
-            searchIndex = searchIndex,
-            onNavigate = { route -> eventHandler.navigate(route.toScreenRoute()) },
-            onBack = close,
-            focusRequester = rememberSearchFocus(enabled = true, sharedTransitionScope),
-            searchEngine = HelpFuzzyMatcher,
-        )
-    }
+        searchEngine = HelpFuzzyMatcher,
+    )
 }

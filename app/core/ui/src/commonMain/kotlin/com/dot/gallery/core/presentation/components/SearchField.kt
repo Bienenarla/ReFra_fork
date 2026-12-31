@@ -7,11 +7,13 @@ package com.dot.gallery.core.presentation.components
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,9 +45,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 
+private val FieldHeight = 56.dp
+
+/** On tablets the field stays within reach of one hand. */
+private val FieldMaxWidth = 640.dp
+
 /**
- * The bar on top of every search: a back button and the pill field. [leadingIcon] replaces the
- * search glyph; [emptyAction] sits at the end while the field is empty, where Clear is otherwise.
+ * The field of every [SearchSheet]: a back button and the pill, each an island of its own.
+ * [fieldModifier] applies to the pill, which the search button grows into. [leadingIcon] replaces
+ * the search glyph; [emptyAction] sits at the end while the field is empty, where Clear is otherwise.
  */
 @Composable
 fun SearchField(
@@ -56,41 +64,47 @@ fun SearchField(
     placeholder: String,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
     leadingIcon: (@Composable () -> Unit)? = null,
     emptyAction: (@Composable () -> Unit)? = null,
 ) {
-    val fieldColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val island = searchFloatingSurface()
     val hintColor = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = modifier
-            .statusBarsPadding()
+            .widthIn(max = FieldMaxWidth)
             .fillMaxWidth()
-            .padding(start = Spacing.Small, end = Spacing.ScreenHorizontal, top = Spacing.Small, bottom = Spacing.Small),
+            .padding(horizontal = Spacing.ScreenHorizontal)
+            .padding(top = Spacing.Small, bottom = Spacing.Medium),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NavigationBackButton(
-            paddingModifier = Modifier.padding(start = Spacing.Small, end = Spacing.Small),
-            containerColor = fieldColor,
+            paddingModifier = Modifier,
+            containerModifier = Modifier.size(FieldHeight).then(island),
+            containerColor = Color.Transparent,
             forcedAction = onBack,
         )
         TextField(
             modifier = Modifier
+                .weight(1f)
+                .then(fieldModifier)
+                .heightIn(min = FieldHeight)
+                .then(island)
                 .focusRequester(focusRequester)
                 // One back gesture closes the keyboard and does what the back button does,
                 // instead of the keyboard taking the first gesture on its own (issue 1451).
-                .backClosesKeyboard(onBack = onBack)
-                .weight(1f)
-                .heightIn(min = 56.dp),
+                .backClosesKeyboard(onBack = onBack),
             value = query,
             onValueChange = { if (it != " ") onQueryChange(it) },
             shape = CircleShape,
             textStyle = MaterialTheme.typography.bodyLarge,
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = fieldColor,
-                unfocusedContainerColor = fieldColor,
-                disabledContainerColor = fieldColor,
-                errorContainerColor = fieldColor,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+                errorContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 disabledIndicatorColor = Color.Transparent,
