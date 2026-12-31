@@ -27,7 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,9 +71,21 @@ import com.dot.gallery.generated.resources.help_tips_show
 import com.dot.gallery.generated.resources.help_tips_section_title
 
 
+/** Runs the [session] in the [SearchViewModel] for as long as this is composed, shown or not. */
+@Composable
+internal fun RunPhotoSearch(
+    session: SearchSession,
+    viewModel: SearchViewModel = injectViewModel<SearchViewModel> { searchViewModel },
+) {
+    DisposableEffect(session) {
+        viewModel.start(session, session.scope, session.query)
+        onDispose { viewModel.end(session) }
+    }
+}
+
 /**
  * Photos in the search overlay: the app shell for `:feature:classifier`'s [SearchContent].
- * Starts the [session] in the [SearchViewModel], collects its state, wires routes through
+ * Shows the [session] that [RunPhotoSearch] runs in the [SearchViewModel], wires routes through
  * `Screen`, and supplies the "Help" block (kept app-side: it depends on `:feature:help` types).
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -86,9 +98,8 @@ fun PhotoSearch(
     animatedContentScope: AnimatedContentScope,
     viewModel: SearchViewModel = injectViewModel<SearchViewModel> { searchViewModel },
 ) {
-    LaunchedEffect(session) { viewModel.start(session, session.scope, session.query) }
     val runningSession by viewModel.session.collectAsStateWithLifecycle()
-    // For its first frame the view model still holds the search before this one.
+    // Not started yet in its first frame.
     if (runningSession !== session) return
 
     val eventHandler = LocalEventHandler.current

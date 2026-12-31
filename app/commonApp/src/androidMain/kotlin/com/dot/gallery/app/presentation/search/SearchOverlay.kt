@@ -10,6 +10,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -128,15 +129,17 @@ fun SearchOverlay(
 ) {
     // Keeps scroll positions and typed text while another screen covers the search.
     val savedState = rememberSaveableStateHolder()
-    val openId = controller.session?.id
-    DisposableEffect(openId) {
-        onDispose { if (openId != null) savedState.removeState(openId) }
+    val transition = updateTransition(session, label = "searchOverlay")
+    // A search runs while it is open, also when another screen covers it, and until it has faded out.
+    (controller.session ?: transition.currentState)?.let { running ->
+        DisposableEffect(running) {
+            onDispose { savedState.removeState(running.id) }
+        }
+        if (running.kind == SearchKind.Photos) RunPhotoSearch(running)
     }
 
-    AnimatedContent(
-        targetState = session,
+    transition.AnimatedContent(
         transitionSpec = { fadeIn() togetherWith fadeOut() },
-        label = "searchOverlay",
     ) { shown ->
         if (shown == null) return@AnimatedContent
         CompositionLocalProvider(

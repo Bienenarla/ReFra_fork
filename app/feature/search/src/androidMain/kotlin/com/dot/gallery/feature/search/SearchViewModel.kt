@@ -585,13 +585,21 @@ class SearchViewModel @Inject constructor(
     /** The search the results belong to. */
     val session = _session.asStateFlow()
 
-    /** Begins a new search, in [scope] if given; does nothing when [session] is already running. */
+    /** Begins a new search, in [scope] if given. Call [end] with the same [session] when it is over. */
     fun start(session: Any, scope: SearchScope?, query: String) {
-        if (_session.value === session) return
         clearQuery()
         _scope.value = scope
         _session.value = session
         if (query.isNotEmpty()) setQuery(query)
+    }
+
+    /** Lets go of what [session] found and of its page's photos; this view model outlives the search. */
+    fun end(session: Any) {
+        if (_session.value !== session) return
+        clearQuery()
+        lastSearch = null
+        _scope.value = null
+        _session.value = null
     }
 
     /** Leaves the scope and repeats the search on everything. */
