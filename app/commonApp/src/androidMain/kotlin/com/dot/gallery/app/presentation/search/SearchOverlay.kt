@@ -34,6 +34,7 @@ import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.core.presentation.util.Screen
 import com.dot.gallery.domain.model.MediaState
 import com.dot.gallery.domain.model.UriMedia
+import com.dot.gallery.feature.help.ui.HelpSearchScope
 import com.dot.gallery.feature.search.SearchScope
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.Flow
@@ -50,7 +51,7 @@ import java.util.UUID
  */
 
 /** What an opened search looks through. */
-enum class SearchKind { Photos, Settings }
+enum class SearchKind { Photos, Settings, Help }
 
 /** One opened search. It belongs to the screen, [entryId], that it was opened on. */
 class SearchSession(
@@ -82,6 +83,8 @@ class SearchOverlayController(private val currentEntryId: () -> String?) {
     fun openPhotos(scope: SearchScope? = null, query: String = "") = open(SearchKind.Photos, scope, query)
 
     fun openSettings() = open(SearchKind.Settings)
+
+    fun openHelp() = open(SearchKind.Help)
 
     /** Opens search for a [Screen.SearchScreen] route; false for any other route. */
     fun openRoute(route: String): Boolean {
@@ -158,7 +161,8 @@ fun SearchOverlay(
                         animatedContentScope = this@AnimatedContent,
                     )
 
-                    SearchKind.Settings -> SettingsSearch(
+                    SearchKind.Settings, SearchKind.Help -> SettingsSearch(
+                        scope = if (shown.kind == SearchKind.Help) HelpSearchScope.Help else HelpSearchScope.Settings,
                         onClose = controller::close,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedContentScope = this@AnimatedContent,

@@ -49,6 +49,14 @@ class SearchOverlayControllerTest {
     }
 
     @Test
+    fun helpAndSettingsAreSeparateSearches() {
+        controller.openHelp()
+        assertEquals(SearchKind.Help, controller.session?.kind)
+        controller.openSettings()
+        assertEquals(SearchKind.Settings, controller.session?.kind)
+    }
+
+    @Test
     fun openingOnAnotherScreenStartsOver() {
         controller.openPhotos()
         entryId = "album"
