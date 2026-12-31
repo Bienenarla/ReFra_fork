@@ -9,6 +9,9 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.providers.NNAPIFlags
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import com.dot.gallery.app.presentation.search.tokenizer.ClipTokenizer
 import com.dot.gallery.app.presentation.search.tokenizer.GemmaTokenizer
@@ -19,10 +22,15 @@ import com.dot.gallery.core.ml.SearchModel
 import com.dot.gallery.core.ui.util.centerCrop
 import com.dot.gallery.core.ui.util.preProcess
 import com.dot.gallery.domain.util.normalizeL2
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import java.nio.LongBuffer
 import java.util.EnumSet
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Search-embedding inference for whichever [SearchModel] is active.
@@ -49,31 +57,32 @@ class SearchVisionHelper(private val modelManager: ModelManager) {
     /**
      * The sessions one embedding path needs, bound to [model]. The text encoder
      * ([text]) is always present; [vision] is opened only for media indexing / visual
-     * search. Closing closes all — except for shared sessions ([owned] == false), where
-     * [close] is a no-op and the helper owns the lifetime.
+     * search. Everyone closes what they were given; the native sessions are freed when the
+     * last holder does, so a shared session is never taken away from a running inference.
      */
     class SearchSessions(
         val model: SearchModel,
         val text: OrtSession,
         vision: OrtSession? = null,
-        internal val owned: Boolean = true,
     ) : AutoCloseable {
         @Volatile
         var vision: OrtSession? = vision
             internal set
 
-        override fun close() {
-            if (owned) forceClose()
-        }
+        private val holders = AtomicInteger(1)
 
-        internal fun forceClose() {
+        /** The same sessions for one more holder. */
+        internal fun share(): SearchSessions = apply { holders.incrementAndGet() }
+
+        override fun close() {
+            if (holders.decrementAndGet() != 0) return
             runCatching { text.close() }
             runCatching { vision?.close() }
-            vision = null
         }
     }
 
-    private val ortEnv = OrtEnvironment.getEnvironment()
+    /** Lazy, so that creating the helper does not load the native library yet. */
+    private val ortEnv by lazy { OrtEnvironment.getEnvironment() }
 
     /** Lazily resolved so only the active engine's tokenizer pays the parse cost. */
     private val clipTokenizer by lazy {
@@ -90,8 +99,8 @@ class SearchVisionHelper(private val modelManager: ModelManager) {
      * Warm session shared by interactive callers (the search field runs one embed per
      * keystroke). Session init is heavy — EG2's backbone alone loads 174 MB of external
      * data plus full graph optimization — so creating it per query took seconds; a cached
-     * session is created once and reused. [SearchSessions.close] on it is a no-op; it is
-     * dropped when the active model changes or stops being ready.
+     * session is created once and reused. The helper holds it itself until the active model
+     * changes, stops being ready, or [releaseShared].
      */
     private val sharedLock = Any()
 
@@ -126,21 +135,50 @@ class SearchVisionHelper(private val modelManager: ModelManager) {
         if (existing != null && (existing.model != model || !modelManager.isReady(model))) {
             // Model switched or was removed — drop the stale session so its native
             // memory frees; embeddings from another engine would also be invalid.
-            existing.forceClose()
+            existing.close()
             sharedSessions = null
         }
         if (!modelManager.isReady(model)) throw ModelsNotAvailableException()
         val cached = sharedSessions
-        if (cached != null && (!needVision || cached.vision != null)) return cached
+        if (cached != null && (!needVision || cached.vision != null)) return cached.share()
         val session = cached ?: SearchSessions(
             model = model,
             text = createOrtSessionWithFallback(model, model.textModelFile),
-            owned = false,
         ).also { sharedSessions = it }
         if (needVision && session.vision == null) {
             session.vision = createOrtSessionWithFallback(model, model.visionModelFile)
         }
-        session
+        session.share()
+    }
+
+    /** Frees the shared sessions; the next interactive search loads them again. */
+    fun releaseShared() = synchronized(sharedLock) {
+        sharedSessions?.close()
+        sharedSessions = null
+    }
+
+    /** Calls [releaseShared] whenever the system runs short of memory, for the rest of the app's life. */
+    fun releaseSharedOnLowMemory(application: Context) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        application.registerComponentCallbacks(object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                // Hiding the UI alone is no shortage: it also happens on a short look at another app.
+                @Suppress("DEPRECATION")
+                val short = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+                    level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+                if (short) release()
+            }
+
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = release()
+
+            // Off the main thread, since loading a model holds the lock for seconds.
+            private fun release() {
+                scope.launch { releaseShared() }
+            }
+        })
     }
 
     private fun createOrtSessionWithFallback(model: SearchModel, modelName: String): OrtSession {

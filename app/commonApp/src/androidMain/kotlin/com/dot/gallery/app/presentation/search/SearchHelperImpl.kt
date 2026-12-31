@@ -15,11 +15,10 @@ import com.dot.gallery.core.ml.ModelManager
 
 class SearchHelperImpl @Inject constructor(
     private val modelManager: ModelManager,
+    private val helper: SearchVisionHelper,
 ) : SearchHelper {
 
     override val isAvailable: Boolean get() = modelManager.isReady(modelManager.activeSearchModel)
-
-    private val helper by lazy { SearchVisionHelper(modelManager) }
 
     override fun sortByCosineDistance(
         searchEmbedding: FloatArray,
@@ -42,8 +41,8 @@ class SearchHelperImpl @Inject constructor(
 
     // Interactive callers go through shared sessions: creating an OrtSession for the
     // EG2 backbone (174 MB external data + full graph optimization) takes seconds, so
-    // a fresh session per keystroke made search unusably slow. Shared sessions are
-    // owned by the helper — close() on them is a no-op.
+    // a fresh session per keystroke made search unusably slow. close() only gives a
+    // shared session back; the helper keeps it loaded for the next query.
     override fun setupTextSession(): SearchSessions = helper.sharedTextSession()
 
     override suspend fun getTextEmbedding(session: SearchSessions, text: String): FloatArray = withContext(Dispatchers.IO) {

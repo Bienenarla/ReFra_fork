@@ -76,6 +76,7 @@ import com.dot.gallery.data.repository.MediaRepositoryRuntime
 import com.dot.gallery.feature.classifier.ui.search.RemoteSearchProvider
 import com.dot.gallery.feature.classifier.ui.search.SearchHelper
 import com.dot.gallery.app.presentation.search.SearchHelperImpl
+import com.dot.gallery.app.presentation.search.helpers.SearchVisionHelper
 import com.dot.gallery.handover.HandoverClient
 import com.dot.gallery.handover.HandoverIndexMirror
 import com.dot.gallery.handover.HandoverSearchProvider
@@ -470,8 +471,14 @@ abstract class AppComponent(
 
     @Provides
     @Singleton
-    fun provideSearchHelper(modelManager: ModelManager): SearchHelper =
-        StartupTracer.trace("AppComponent.provideSearchHelper") { SearchHelperImpl(modelManager) }
+    fun provideSearchHelper(modelManager: ModelManager, visionHelper: SearchVisionHelper): SearchHelper =
+        StartupTracer.trace("AppComponent.provideSearchHelper") { SearchHelperImpl(modelManager, visionHelper) }
+
+    /** One for the whole app, so that search and category previews share one loaded model. */
+    @Provides
+    @Singleton
+    fun provideSearchVisionHelper(modelManager: ModelManager): SearchVisionHelper =
+        SearchVisionHelper(modelManager).also { it.releaseSharedOnLowMemory(application) }
 
     @Provides
     @Singleton

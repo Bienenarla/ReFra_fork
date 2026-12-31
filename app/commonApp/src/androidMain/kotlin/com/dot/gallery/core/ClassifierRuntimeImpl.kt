@@ -53,10 +53,8 @@ class ClassifierRuntimeImpl @Inject constructor(
     private val modelManager: ModelManager,
     private val database: InternalDatabase,
     private val anchorStore: CategoryAnchorStore,
+    private val searchHelper: SearchVisionHelper,
 ) : ClassifierRuntime {
-
-    // Kept for the lifetime of the app so its shared text session is reused between preview requests.
-    private val searchHelper by lazy { SearchVisionHelper(modelManager) }
 
     override suspend fun smartScanManual(features: Int): SmartScanScheduleResult =
         smartScanScheduler.manual(features)
@@ -76,22 +74,23 @@ class ClassifierRuntimeImpl @Inject constructor(
         images: List<ImageEmbedding>,
     ): List<Pair<Long, Float>> = withContext(Dispatchers.IO) {
         val model = modelManager.activeSearchModel
-        val session = searchHelper.sharedTextSession()
-        val scoring = CategoryScoringSession(
-            model = model,
-            revision = categoryScoringRevision(model, modelManager.processorRevision(model)),
-            dimension = model.embeddingDimension,
-            embed = { searchHelper.getTextEmbedding(session, it) },
-            anchorStore = anchorStore,
-        )
-        val library = images
-            .filter { it.embedding.size == model.embeddingDimension }
-            .map { it.id to it.embedding }
-        val labels = database.getCategoryDao().draftLabels(categoryId, referenceImageIds, referenceTime)
-        scoring.ruleFor(searchTerms)
-            .classifyWithFeedback(sensitivity, library, referenceImageIds.toSet(), labels)
-            .matches
-            .map { it.mediaId to it.similarityScore }
+        searchHelper.sharedTextSession().use { session ->
+            val scoring = CategoryScoringSession(
+                model = model,
+                revision = categoryScoringRevision(model, modelManager.processorRevision(model)),
+                dimension = model.embeddingDimension,
+                embed = { searchHelper.getTextEmbedding(session, it) },
+                anchorStore = anchorStore,
+            )
+            val library = images
+                .filter { it.embedding.size == model.embeddingDimension }
+                .map { it.id to it.embedding }
+            val labels = database.getCategoryDao().draftLabels(categoryId, referenceImageIds, referenceTime)
+            scoring.ruleFor(searchTerms)
+                .classifyWithFeedback(sensitivity, library, referenceImageIds.toSet(), labels)
+                .matches
+                .map { it.mediaId to it.similarityScore }
+        }
     }
 
     override fun stopClassification() = scheduler.stopClassification()
