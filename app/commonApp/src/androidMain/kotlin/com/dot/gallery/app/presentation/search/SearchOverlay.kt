@@ -5,6 +5,8 @@
 
 package com.dot.gallery.app.presentation.search
 
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -170,6 +172,8 @@ fun SearchOverlay(
         if (running.kind == SearchKind.Photos) RunPhotoSearch(running)
     }
 
+    if (session != null || transition.currentState != null) KeepWindowStill()
+
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(session) {
@@ -208,5 +212,20 @@ fun SearchOverlay(
                 }
             }
         }
+    }
+}
+
+/**
+ * Keeps the system from moving the whole window up for the keyboard: the search field already moves
+ * with it, and doing both left a gap as high as the keyboard under the field. Screens without a
+ * search keep the panning, since some of them have text fields that rely on it.
+ */
+@Composable
+private fun KeepWindowStill() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // Not "unspecified", which would keep the last mode instead of going back to panning.
+        onDispose { window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN) }
     }
 }
