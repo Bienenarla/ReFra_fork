@@ -5,6 +5,8 @@
 
 package com.dot.gallery.feature.classifier.ui.search
 
+import androidx.compose.ui.layout.ContentScale
+import com.dot.gallery.core.presentation.components.LocalMediaImageRenderer
 import com.dot.gallery.core.presentation.components.SearchSheet
 import com.dot.gallery.core.presentation.components.SearchSheetList
 import com.dot.gallery.core.presentation.components.selectionAwareBottomPadding
@@ -104,6 +106,7 @@ import com.dot.gallery.domain.model.locationIdentityKey
 import com.dot.gallery.domain.util.getUri
 import com.dot.gallery.domain.settings.LAYOUT_MOSAIC
 import com.dot.gallery.domain.settings.SettingsKeys
+import com.dot.gallery.feature.classifier.ui.components.CategoryCover
 import com.dot.gallery.ui.theme.Spacing
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -115,7 +118,6 @@ import com.dot.gallery.feature.classifier.generated.resources.camera_models
 import com.dot.gallery.feature.classifier.generated.resources.categories
 import com.dot.gallery.feature.classifier.generated.resources.category_media_count
 import com.dot.gallery.feature.classifier.generated.resources.find_similar
-import com.dot.gallery.feature.classifier.generated.resources.media_groupings
 import com.dot.gallery.feature.classifier.generated.resources.media_types
 import com.dot.gallery.feature.classifier.generated.resources.no_results_found
 import com.dot.gallery.feature.classifier.generated.resources.search_by_image
@@ -141,7 +143,6 @@ import com.dot.gallery.feature.classifier.generated.resources.search_suggestion_
 import com.dot.gallery.feature.classifier.generated.resources.search_suggestion_text
 import com.dot.gallery.feature.classifier.generated.resources.search_try
 import com.dot.gallery.feature.classifier.generated.resources.search_try_again
-import com.dot.gallery.feature.classifier.generated.resources.special_modes
 import com.dot.gallery.feature.classifier.generated.resources.suggestions
 import com.dot.gallery.feature.classifier.generated.resources.visual_search
 
@@ -527,8 +528,6 @@ private fun SearchHome(
     val placesTitle = stringResource(Res.string.search_places)
     val mediaTypesTitle = stringResource(Res.string.media_types)
     val camerasTitle = stringResource(Res.string.camera_models)
-    val modesTitle = stringResource(Res.string.special_modes)
-    val groupsTitle = stringResource(Res.string.media_groupings)
     val recentTitle = stringResource(Res.string.search_recent)
     val clearLabel = stringResource(Res.string.search_clear_history)
     val suggestionsTitle = stringResource(Res.string.suggestions)
@@ -592,13 +591,19 @@ private fun SearchHome(
                 )
             }
             item(key = "categories_row") {
-                SearchHorizontalRow(spacing = 12.dp) {
+                SearchHorizontalRow {
                     items(items = state.topCategories, key = { "category_${it.id}" }) { category ->
-                        SearchCategoryTile(
-                            category = category,
-                            countLabel = categoryCount(category.mediaCount),
+                        SearchPhotoCard(
+                            title = category.name,
+                            subtitle = categoryCount(category.mediaCount),
                             onClick = { actions.onOpenCategory(category.id) },
-                        )
+                        ) {
+                            CategoryCover(
+                                media = category.thumbnailMedia,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
@@ -613,19 +618,37 @@ private fun SearchHome(
                 )
             }
             item(key = "places_row") {
-                SearchHorizontalRow(spacing = 12.dp) {
+                SearchHorizontalRow {
                     items(items = state.topLocations, key = { it.locationIdentityKey() }) { location ->
-                        SearchPlaceCard(location = location, onClick = { openLocation(actions, location) })
+                        val city = location.city?.takeIf { it.isNotBlank() }
+                        SearchPhotoCard(
+                            title = city ?: location.location,
+                            subtitle = location.country?.takeIf { city != null && it.isNotBlank() },
+                            onClick = { openLocation(actions, location) },
+                        ) {
+                            LocalMediaImageRenderer.current.RenderImage(
+                                modifier = Modifier.fillMaxSize(),
+                                model = location.media.getUri(),
+                                contentScale = ContentScale.Crop,
+                                contentDescription = null,
+                                signature = location.media,
+                            )
+                        }
                     }
                 }
             }
         }
-        typeSection(
-            key = "media_types",
-            title = mediaTypesTitle,
-            items = state.topMimeTypes,
-            onClick = { item -> actions.onMimeTypeFilter(item.key, false) },
-        )
+        // File types, special modes and groupings are all kinds of media, so they share a row.
+        if (state.topMimeTypes.isNotEmpty() || state.topMediaModes.isNotEmpty() || state.topGroupTypes.isNotEmpty()) {
+            item(key = "media_types_header") { SearchSectionHeader(title = mediaTypesTitle) }
+            item(key = "media_types_chips") {
+                SearchHorizontalRow {
+                    typeChips(state.topMimeTypes) { actions.onMimeTypeFilter(it.key, false) }
+                    typeChips(state.topMediaModes) { actions.onMediaModeFilter(it.key) }
+                    typeChips(state.topGroupTypes) { actions.onGroupTypeFilter(it.key) }
+                }
+            }
+        }
         if (state.topLensModels.isNotEmpty()) {
             item(key = "cameras_header") {
                 SearchSectionHeader(title = camerasTitle, count = state.topLensModels.size.toString())
@@ -638,40 +661,16 @@ private fun SearchHome(
                 }
             }
         }
-        typeSection(
-            key = "special_modes",
-            title = modesTitle,
-            items = state.topMediaModes,
-            onClick = { item -> actions.onMediaModeFilter(item.key) },
-        )
-        typeSection(
-            key = "media_groupings",
-            title = groupsTitle,
-            items = state.topGroupTypes,
-            onClick = { item -> actions.onGroupTypeFilter(item.key) },
-        )
     }
 }
 
-private fun LazyListScope.typeSection(
-    key: String,
-    title: String,
-    items: List<SearchMediaItem>,
-    onClick: (SearchMediaItem) -> Unit,
-) {
-    if (items.isEmpty()) return
-    item(key = "${key}_header") { SearchSectionHeader(title = title) }
-    item(key = "${key}_grid") {
-        SearchTypeGrid(
-            entries = items.map { item ->
-                SearchTypeEntry(
-                    key = item.key,
-                    title = item.label,
-                    count = item.count,
-                    icon = searchTypeIcon(item.key),
-                    onClick = { onClick(item) },
-                )
-            }
+private fun LazyListScope.typeChips(items: List<SearchMediaItem>, onClick: (SearchMediaItem) -> Unit) {
+    items(items = items, key = { it.key }) { item ->
+        SearchFilterChip(
+            label = item.label,
+            icon = searchTypeIcon(item.key),
+            count = item.count,
+            onClick = { onClick(item) },
         )
     }
 }

@@ -10,8 +10,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,10 +56,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,8 +76,6 @@ import androidx.compose.ui.unit.dp
 import com.dot.gallery.core.presentation.components.LocalMediaImageRenderer
 import com.dot.gallery.core.presentation.components.searchFloatingSurface
 import com.dot.gallery.data.entity.SmartScanStatus
-import com.dot.gallery.domain.model.LocationMedia
-import com.dot.gallery.domain.util.getUri
 import com.dot.gallery.feature.classifier.generated.resources.Res
 import com.dot.gallery.feature.classifier.generated.resources.search_fill_query
 import com.dot.gallery.feature.classifier.generated.resources.search_remove_from_history
@@ -99,8 +93,6 @@ import com.dot.gallery.feature.classifier.generated.resources.smart_search_index
 import com.dot.gallery.feature.classifier.generated.resources.smart_search_index_waiting
 import com.dot.gallery.feature.classifier.generated.resources.sort_by_date
 import com.dot.gallery.feature.classifier.generated.resources.sort_most_accurate
-import com.dot.gallery.feature.classifier.ui.components.CategoryCarouselItem
-import com.dot.gallery.feature.classifier.ui.components.CategoryCover
 import com.dot.gallery.feature.classifier.ui.components.CategoryProgressCard
 import com.dot.gallery.ui.theme.ComponentSize
 import com.dot.gallery.ui.theme.GalleryGlass
@@ -146,7 +138,8 @@ internal fun SearchSectionHeader(
             }
         }
         if (action != null && onAction != null) {
-            TextButton(onClick = onAction) {
+            // As tall as the title's row, or headers with an action would be taller than the others.
+            TextButton(onClick = onAction, modifier = Modifier.heightIn(max = 40.dp)) {
                 Text(text = action, style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -263,112 +256,75 @@ internal fun SearchSuggestionChip(
     }
 }
 
-/** Plain filter chip used for camera models and "Or try" terms. */
+/** Filter chip for media types, camera models and "Or try" terms, with an optional photo count. */
 @Composable
 internal fun SearchFilterChip(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = GalleryGlass.island,
+    icon: ImageVector? = null,
+    count: Int? = null,
 ) {
-    Box(
+    Row(
         modifier = modifier
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(containerColor)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Spacing.Medium),
-        contentAlignment = Alignment.Center,
+            .padding(start = if (icon != null) 12.dp else Spacing.Medium, end = Spacing.Medium),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Small),
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (count != null) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
-    }
-}
-
-/** Category cover with its name and photo count underneath. */
-@Composable
-internal fun SearchCategoryTile(
-    category: CategoryCarouselItem,
-    countLabel: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .width(120.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.Small)) {
-            CategoryCover(
-                media = category.thumbnailMedia,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(120.dp)
-                    .clip(RoundedCornerShape(20.dp)),
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
-            Column(modifier = Modifier.padding(horizontal = Spacing.ExtraSmall)) {
-                Text(
-                    text = category.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = countLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
         }
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(RoundedCornerShape(20.dp))
-                .indication(interactionSource, ripple()),
-        )
     }
 }
 
-/** Photo card for a place with its name over a bottom scrim. */
+/** Square card for a category or a place: its [photo] with the name on it. */
 @Composable
-internal fun SearchPlaceCard(
-    location: LocationMedia,
+internal fun SearchPhotoCard(
+    title: String,
+    subtitle: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    photo: @Composable () -> Unit,
 ) {
     Box(
         modifier = modifier
-            .width(148.dp)
-            .height(184.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .size(112.dp)
+            .clip(RoundedCornerShape(20.dp))
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        LocalMediaImageRenderer.current.RenderImage(
-            modifier = Modifier.fillMaxSize(),
-            model = location.media.getUri(),
-            contentScale = ContentScale.Crop,
-            contentDescription = null,
-            signature = location.media,
-        )
+        photo()
         // The label sits on the photo, so it stays white in both themes like the album overlays.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.4f to Color.Transparent,
+                        0.3f to Color.Transparent,
                         1f to Color.Black.copy(alpha = 0.65f),
                     )
                 )
@@ -376,84 +332,24 @@ internal fun SearchPlaceCard(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(12.dp)
+                .padding(horizontal = 12.dp, vertical = Spacing.Small)
         ) {
             Text(
-                text = location.city?.takeIf { it.isNotBlank() } ?: location.location,
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            location.country?.takeIf { it.isNotBlank() && !location.city.isNullOrBlank() }?.let { country ->
+            if (subtitle != null) {
                 Text(
-                    text = country,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-/** One entry of a two-column [SearchTypeGrid]. */
-internal data class SearchTypeEntry(
-    val key: String,
-    val title: String,
-    val count: Int,
-    val icon: ImageVector,
-    val onClick: () -> Unit,
-)
-
-/** Two-column grid of tonal tiles: an icon disc, a title and a count. */
-@Composable
-internal fun SearchTypeGrid(entries: List<SearchTypeEntry>, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(SearchSectionPadding),
-        verticalArrangement = Arrangement.spacedBy(Spacing.Small),
-    ) {
-        entries.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Small)) {
-                row.forEach { entry ->
-                    SearchTypeTile(entry = entry, modifier = Modifier.weight(1f))
-                }
-                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchTypeTile(entry: SearchTypeEntry, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(GalleryGlass.island)
-            .clickable(role = Role.Button, onClick = entry.onClick)
-            .padding(horizontal = 12.dp, vertical = Spacing.Small),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SearchIconDisc(icon = entry.icon)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = entry.count.toString(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }
