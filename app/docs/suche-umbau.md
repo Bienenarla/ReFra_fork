@@ -105,6 +105,8 @@ Häufige Aufgaben:
 - **Jetzt:** Solange die Suche zu sehen ist, bleibt das Fenster stehen (`KeepWindowStill` in `SearchOverlay.kt`).
 - **Warum nicht im Manifest:** `adjustResize` für die ganze App wäre eine Zeile. Einige Seiten haben aber
   Textfelder, die sich auf das Verschieben verlassen (z. B. Backup-Assistent, Widget-Stil).
+- **Geprüft:** im Android-14-Emulator einmal mit und einmal ohne die Korrektur. Ohne ist die Lücke da, mit ihr
+  weg. Nach dem Schließen gilt wieder die alte Einstellung.
 
 ### 10. Weiche Kanten (`c9350387`)
 - **Vorher:** Inhalt wurde unter der Statusleiste hart abgeschnitten und lief unten voll sichtbar hinter dem Feld durch.
@@ -123,9 +125,10 @@ Häufige Aufgaben:
 
 ## 4. Was fehlt oder ungeprüft ist
 
-**Auf einem Gerät noch zu prüfen (hier nur in der Web-Vorschau angesehen oder nur kompiliert)**
-- 9: Die Ursache steht so im Android-Quellcode, die Korrektur war aber noch auf keinem Gerät zu sehen.
-- 10 und 11 am Handy, dazu die Auswahl in den Treffern.
+**Im Android-14-Emulator angesehen:** Suche öffnen, tippen, suchen, Treffer auswählen, schließen.
+
+**Auf einem echten Gerät noch zu prüfen (sonst nur Web-Vorschau oder nur kompiliert)**
+- Wie sich 9 bis 11 anfühlen, vor allem die Bewegung mit der Tastatur. Der Emulator war dafür zu langsam.
 - Tablet mit seitlicher Leiste, klassische Navigationsleiste, Glas-Effekt, Blur aus.
 - Suche über einen Server (Immich usw.).
 - Wie flüssig der Blur auf schwachen Geräten läuft.
@@ -133,7 +136,7 @@ Häufige Aufgaben:
 **Ohne automatischen Test**
 - Aufräumen beim Schließen (4) und das Zählen beim KI-Modell (5). Dafür bräuchte es eine Mock-Bibliothek
   oder ein echtes Gerät, beides gibt es hier nicht.
-- Tastatur und Fenster (9). Dafür bräuchte es ein Gerät oder einen Emulator.
+- Tastatur und Fenster (9). Von Hand im Emulator geprüft.
 - Das Verhalten der Lupe in `AppBar.kt`. Getestet ist nur, welche Suche sie öffnet.
 
 **Bewusst weggelassen**
