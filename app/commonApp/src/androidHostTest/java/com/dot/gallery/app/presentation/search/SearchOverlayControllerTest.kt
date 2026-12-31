@@ -57,6 +57,25 @@ class SearchOverlayControllerTest {
     }
 
     @Test
+    fun theSearchButtonOpensTheScreensOwnSearchFirst() {
+        controller.setOwnSearch("help") { controller.openHelp() }
+        assertTrue(controller.hasOwnSearch("help"))
+        assertFalse(controller.hasOwnSearch("timeline"))
+
+        controller.open(inSettings = false)
+        assertEquals(SearchKind.Photos, controller.session?.kind)
+        controller.open(inSettings = true)
+        assertEquals(SearchKind.Settings, controller.session?.kind)
+
+        entryId = "help"
+        controller.open(inSettings = true)
+        assertEquals(SearchKind.Help, controller.session?.kind)
+
+        controller.setOwnSearch("help", null)
+        assertFalse(controller.hasOwnSearch("help"))
+    }
+
+    @Test
     fun openingOnAnotherScreenStartsOver() {
         controller.openPhotos()
         entryId = "album"

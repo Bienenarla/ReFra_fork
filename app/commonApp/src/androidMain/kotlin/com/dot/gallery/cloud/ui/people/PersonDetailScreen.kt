@@ -170,96 +170,95 @@ fun PersonDetailScreen(
     } ?: stringResource(Res.string.cloud_person_detail_title)
 
     val eventHandler = LocalEventHandler.current
+    ProvideSearch(personName, viewModel.mediaState)
 
-    ProvideSearch(personName, viewModel.mediaState) {
-        MediaScreen(
-            albumName = personName,
-            mediaState = mediaState,
-            metadataState = metadataState,
-            target = "person_${state.person?.id}",
-            customViewingNavigation = state.person?.let { person ->
-                { media ->
-                    eventHandler.navigate(
-                        Screen.MediaViewScreen.idAndPerson(
-                            id = media.id,
-                            configId = person.serverConfigId,
-                            personId = person.id
-                        )
+    MediaScreen(
+        albumName = personName,
+        mediaState = mediaState,
+        metadataState = metadataState,
+        target = "person_${state.person?.id}",
+        customViewingNavigation = state.person?.let { person ->
+            { media ->
+                eventHandler.navigate(
+                    Screen.MediaViewScreen.idAndPerson(
+                        id = media.id,
+                        configId = person.serverConfigId,
+                        personId = person.id
                     )
-                }
-            },
-            mediaViewerRoute = Screen.MediaViewScreen.route,
-            // The person header carries the name; the bar takes it over once it scrolls away.
-            detailHeader = true,
-            selectionSheetContent = { allMedia, selectedMediaList ->
+                )
+            }
+        },
+        mediaViewerRoute = Screen.MediaViewScreen.route,
+        // The person header carries the name; the bar takes it over once it scrolls away.
+        detailHeader = true,
+        selectionSheetContent = { allMedia, selectedMediaList ->
+            if (viewModel.isLocalPerson) {
+                val selector = LocalMediaSelector.current
+                PersonSelectionSheet(
+                    allMedia = allMedia,
+                    personName = personName,
+                    onRemoveFromPerson = { ids ->
+                        selector.clearSelection()
+                        viewModel.removeMediaFromPerson(ids) { eventHandler.navigateUp() }
+                    }
+                )
+            } else {
+                SelectionSheet(
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    allMedia = allMedia,
+                    selectedMedia = selectedMediaList
+                )
+            }
+        },
+        aboveGridContent = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                PersonHeaderContent(
+                    state = state,
+                    isLocalPerson = viewModel.isLocalPerson,
+                    photoCount = personMedia.size,
+                    dateRange = remember(personMedia) { personDateRange(personMedia) },
+                    blurProgress = blurProgress,
+                    onRenameClick = {
+                        editNameText = state.person?.name ?: ""
+                        showRenameSheet = true
+                    },
+                    onBirthdayClick = { showBirthdayPicker = true },
+                    onHideClick = { viewModel.hidePerson { eventHandler.navigateUp() } },
+                    onUnhideClick = { viewModel.unhidePerson() },
+                    onDeleteClick = { showDeleteDialog = true },
+                    onBlurEverywhereClick = { showBlurDialog = true },
+                    canMerge = mergeCandidates.isNotEmpty(),
+                    onMergeClick = { showMergeDialog = true },
+                    onSetCoverClick = { showCoverDialog = true }
+                )
                 if (viewModel.isLocalPerson) {
-                    val selector = LocalMediaSelector.current
-                    PersonSelectionSheet(
-                        allMedia = allMedia,
-                        personName = personName,
-                        onRemoveFromPerson = { ids ->
-                            selector.clearSelection()
-                            viewModel.removeMediaFromPerson(ids) { eventHandler.navigateUp() }
+                    PersonFaceStrip(
+                        faces = personFaces,
+                        onRemoveFace = { face ->
+                            viewModel.removeFace(face.faceId) { eventHandler.navigateUp() }
                         }
                     )
-                } else {
-                    SelectionSheet(
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                        allMedia = allMedia,
-                        selectedMedia = selectedMediaList
+                    SimilarPeopleRow(
+                        people = similarPeople,
+                        currentName = personName,
+                        onMerge = { viewModel.mergeSimilarIntoCurrent(it.id) }
                     )
                 }
-            },
-            aboveGridContent = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    PersonHeaderContent(
-                        state = state,
-                        isLocalPerson = viewModel.isLocalPerson,
-                        photoCount = personMedia.size,
-                        dateRange = remember(personMedia) { personDateRange(personMedia) },
-                        blurProgress = blurProgress,
-                        onRenameClick = {
-                            editNameText = state.person?.name ?: ""
-                            showRenameSheet = true
-                        },
-                        onBirthdayClick = { showBirthdayPicker = true },
-                        onHideClick = { viewModel.hidePerson { eventHandler.navigateUp() } },
-                        onUnhideClick = { viewModel.unhidePerson() },
-                        onDeleteClick = { showDeleteDialog = true },
-                        onBlurEverywhereClick = { showBlurDialog = true },
-                        canMerge = mergeCandidates.isNotEmpty(),
-                        onMergeClick = { showMergeDialog = true },
-                        onSetCoverClick = { showCoverDialog = true }
-                    )
-                    if (viewModel.isLocalPerson) {
-                        PersonFaceStrip(
-                            faces = personFaces,
-                            onRemoveFace = { face ->
-                                viewModel.removeFace(face.faceId) { eventHandler.navigateUp() }
-                            }
-                        )
-                        SimilarPeopleRow(
-                            people = similarPeople,
-                            currentName = personName,
-                            onMerge = { viewModel.mergeSimilarIntoCurrent(it.id) }
-                        )
-                    }
-                }
-            },
-            lastCellIndex = rememberGridSize(),
-            lastMosaicCellIndex = rememberMosaicGridSize(),
-            searchBar = { scrolling, menuItems ->
-                MainSearchBar(
-                    isScrolling = scrolling,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedContentScope = animatedContentScope,
-                    menuItems = menuItems,
-                )
-            },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedContentScope = animatedContentScope,
-        )
-    }
+            }
+        },
+        lastCellIndex = rememberGridSize(),
+        lastMosaicCellIndex = rememberMosaicGridSize(),
+        searchBar = { scrolling, menuItems ->
+            MainSearchBar(
+                isScrolling = scrolling,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedContentScope = animatedContentScope,
+                menuItems = menuItems,
+            )
+        },
+        sharedTransitionScope = sharedTransitionScope,
+        animatedContentScope = animatedContentScope,
+    )
 
     // Rename bottom sheet with IME padding
     if (showRenameSheet) {

@@ -382,16 +382,15 @@ fun NavigationComp(
             ) {
                 val favoritesMediaState =
                     navViewModel.favoriteMediaState.collectAsStateWithLifecycle()
-                ProvideSearch(stringResource(Res.string.favorites), navViewModel.favoriteMediaState) {
-                    FavoriteScreen(
-                        paddingValues = paddingValues,
-                        mediaState = favoritesMediaState,
-                        metadataState = metadataState(),
-                        clearSelection = selector::clearSelection,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedContentScope = this
-                    )
-                }
+                ProvideSearch(stringResource(Res.string.favorites), navViewModel.favoriteMediaState)
+                FavoriteScreen(
+                    paddingValues = paddingValues,
+                    mediaState = favoritesMediaState,
+                    metadataState = metadataState(),
+                    clearSelection = selector::clearSelection,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedContentScope = this
+                )
             }
             composable(
                 route = Screen.LibraryScreen()
@@ -715,21 +714,20 @@ fun NavigationComp(
                     StartupTracer.trace("AlbumTimeline.initialState(album=$argumentAlbumId,loading=${albumInitialSnapshot.isLoading},items=${albumInitialSnapshot.media.size})") {}
                 }
                 val albumMediaState = albumViewModel.mediaState.collectAsStateWithLifecycle()
-                ProvideSearch(argumentAlbumName, albumViewModel.mediaState) {
-                    AlbumTimelineScreen(
-                        albumId = argumentAlbumId,
-                        albumName = argumentAlbumName,
-                        paddingValues = paddingValues,
-                        albumMediaState = albumMediaState,
-                        metadataState = metadataState(),
-                        onAlbumClick = { album ->
-                            navController.navigate(Screen.AlbumViewScreen.album(album.id, album.label))
-                        },
-                        isScrolling = isScrolling,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedContentScope = this
-                    )
-                }
+                ProvideSearch(argumentAlbumName, albumViewModel.mediaState)
+                AlbumTimelineScreen(
+                    albumId = argumentAlbumId,
+                    albumName = argumentAlbumName,
+                    paddingValues = paddingValues,
+                    albumMediaState = albumMediaState,
+                    metadataState = metadataState(),
+                    onAlbumClick = { album ->
+                        navController.navigate(Screen.AlbumViewScreen.album(album.id, album.label))
+                    },
+                    isScrolling = isScrolling,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedContentScope = this
+                )
             }
             composable(
                 route = Screen.AlbumGroupViewScreen.groupId(),
@@ -1293,22 +1291,21 @@ fun NavigationComp(
                 }
 
                 val collectionMedia = remember(collectionId) { distributor.collectionMediaFlow(collectionId) }
-                ProvideSearch(collectionName, collectionMedia) {
-                    CollectionViewScreen(
-                        collectionId = collectionId,
-                        collectionName = collectionName,
-                        paddingValues = paddingValues,
-                        isScrolling = isScrolling,
-                        metadataState = metadataState(),
-                        onEditAlbums = {
-                            eventHandler.navigate(
-                                Screen.CollectionAlbumSelectorScreen.collectionId(collectionId)
-                            )
-                        },
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedContentScope = this
-                    )
-                }
+                ProvideSearch(collectionName, collectionMedia)
+                CollectionViewScreen(
+                    collectionId = collectionId,
+                    collectionName = collectionName,
+                    paddingValues = paddingValues,
+                    isScrolling = isScrolling,
+                    metadataState = metadataState(),
+                    onEditAlbums = {
+                        eventHandler.navigate(
+                            Screen.CollectionAlbumSelectorScreen.collectionId(collectionId)
+                        )
+                    },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedContentScope = this
+                )
             }
 
             composable(
@@ -1960,21 +1957,20 @@ fun NavigationComp(
                 val mediaState = locationsViewModel.mediaState.collectAsStateWithLifecycle()
                 val latestGeoMedia by locationsViewModel.latestGeoMedia.collectAsStateWithLifecycle()
 
-                ProvideSearch(gpsLocationNameCity.ifBlank { gpsLocationNameCountry }, locationsViewModel.mediaState) {
-                    LocationTimelineScreen(
-                        gpsLocationNameCity = gpsLocationNameCity,
-                        gpsLocationNameCountry = gpsLocationNameCountry,
-                        latitude = latitude,
-                        longitude = longitude,
-                        mediaState = mediaState,
-                        latestGeoMedia = latestGeoMedia,
-                        metadataState = metadataState(),
-                        paddingValues = paddingValues,
-                        isScrolling = isScrolling,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedContentScope = this
-                    )
-                }
+                ProvideSearch(gpsLocationNameCity.ifBlank { gpsLocationNameCountry }, locationsViewModel.mediaState)
+                LocationTimelineScreen(
+                    gpsLocationNameCity = gpsLocationNameCity,
+                    gpsLocationNameCountry = gpsLocationNameCountry,
+                    latitude = latitude,
+                    longitude = longitude,
+                    mediaState = mediaState,
+                    latestGeoMedia = latestGeoMedia,
+                    metadataState = metadataState(),
+                    paddingValues = paddingValues,
+                    isScrolling = isScrolling,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedContentScope = this
+                )
             }
 
             composable(

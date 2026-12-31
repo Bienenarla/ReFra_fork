@@ -12,6 +12,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +97,7 @@ fun galleryFloatingSurface(shape: Shape = CircleShape): Modifier {
 /**
  * Floating destination group with a separate, thumb-reachable search action.
  * Its bounded width keeps the dock compact on both phones and large previews.
+ * Without [showDestinations] only the search action is there, in the same place.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -104,6 +107,7 @@ fun GalleryNavigationBarContent(
     navigationItems: List<NavigationItem>,
     onClick: (route: String) -> Unit,
     onSearchClick: (() -> Unit)? = null,
+    showDestinations: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -130,39 +134,48 @@ fun GalleryNavigationBarContent(
             horizontalArrangement = Arrangement.spacedBy(GalleryChrome.DockGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(ComponentSize.NavigationBarHeight)
-                    .then(surfaceModifier)
-                    .drawBehind {
-                        if (navigationItems.isEmpty() || indicatorAlpha <= 0f) return@drawBehind
-                        val pad = itemPadding.toPx()
-                        val itemWidth = (size.width - pad * 2) / navigationItems.size
-                        // Stretch along the travel direction while the indicator is still moving.
-                        val travel = abs(position - target).coerceAtMost(1f)
-                        val width = GalleryChrome.DockIndicatorWidth.toPx() + 20.dp.toPx() * travel
-                        val height = GalleryChrome.DockIndicatorHeight.toPx()
-                        val centre = pad + (position + 0.5f) * itemWidth
-                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - centre else centre
-                        drawRoundRect(
-                            color = indicatorColor,
-                            topLeft = Offset(x - width / 2, (size.height - height) / 2),
-                            size = Size(width, height),
-                            cornerRadius = CornerRadius(GalleryChrome.IndicatorCornerRadius.toPx()),
-                            alpha = indicatorAlpha,
-                        )
+            Box(Modifier.weight(1f)) {
+                // Qualified, as the Row's own AnimatedVisibility is not allowed inside the Box.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showDestinations,
+                    enter = slideInVertically { it * 2 },
+                    exit = slideOutVertically { it * 2 },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(ComponentSize.NavigationBarHeight)
+                            .then(surfaceModifier)
+                            .drawBehind {
+                                if (navigationItems.isEmpty() || indicatorAlpha <= 0f) return@drawBehind
+                                val pad = itemPadding.toPx()
+                                val itemWidth = (size.width - pad * 2) / navigationItems.size
+                                // Stretch along the travel direction while the indicator is still moving.
+                                val travel = abs(position - target).coerceAtMost(1f)
+                                val width = GalleryChrome.DockIndicatorWidth.toPx() + 20.dp.toPx() * travel
+                                val height = GalleryChrome.DockIndicatorHeight.toPx()
+                                val centre = pad + (position + 0.5f) * itemWidth
+                                val x = if (layoutDirection == LayoutDirection.Rtl) size.width - centre else centre
+                                drawRoundRect(
+                                    color = indicatorColor,
+                                    topLeft = Offset(x - width / 2, (size.height - height) / 2),
+                                    size = Size(width, height),
+                                    cornerRadius = CornerRadius(GalleryChrome.IndicatorCornerRadius.toPx()),
+                                    alpha = indicatorAlpha,
+                                )
+                            }
+                            .selectableGroup()
+                            .padding(horizontal = itemPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        navigationItems.forEach { item ->
+                            GalleryNavBarItem(
+                                navItem = item,
+                                isSelected = item.route == selectedRoute,
+                                onClick = onClick,
+                            )
+                        }
                     }
-                    .selectableGroup()
-                    .padding(horizontal = itemPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                navigationItems.forEach { item ->
-                    GalleryNavBarItem(
-                        navItem = item,
-                        isSelected = item.route == selectedRoute,
-                        onClick = onClick,
-                    )
                 }
             }
             if (onSearchClick != null) {

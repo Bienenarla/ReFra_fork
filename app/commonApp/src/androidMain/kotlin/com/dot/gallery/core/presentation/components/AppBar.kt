@@ -218,6 +218,8 @@ fun AppBarContainer(
     mediaOverlayPresent: Boolean = false,
     /** While search covers the content, the navigation leaves and the search button grows into it. */
     searchOpen: Boolean = false,
+    /** The screen has a search of its own, so the search button stays there without the navigation. */
+    screenHasSearch: Boolean = false,
     /** The selection on screen; search has its own. */
     mediaSelector: MediaSelector = LocalMediaSelector.current,
     onOpenSearch: (inSettings: Boolean) -> Unit = {},
@@ -287,6 +289,11 @@ fun AppBarContainer(
                 (!isScrolling || !hideNavBarSetting) && anySelectedRoute
         }
     }
+    val selectionActive by mediaSelector.isSelectionActive.collectAsStateWithLifecycle()
+    // Where the dock has its search button, so it never moves. A visible rail has one of its own,
+    // and the selection bar needs the place.
+    val showSearchButton = screenHasSearch && !anySelectedRoute && !showNavRail && !searchOpen &&
+        !selectionActive && (!isScrolling || !hideNavBarSetting)
     // The floating rail frames primary content in an inset, rounded pane like the split layout,
     // but only when there is height to spare: on short landscape windows the frame would cost a
     // permanent status-bar band, so content stays edge to edge and scrolls under the bar instead.
@@ -504,7 +511,7 @@ fun AppBarContainer(
                                 .align(Alignment.BottomEnd)
                                 .padding(bottom = rememberBottomBarInset(paddingValues))
                                 .then(overlayIsolationModifier),
-                            visible = showMaterialNavbar,
+                            visible = showMaterialNavbar || showSearchButton,
                             enter = slideInVertically { it * 2 },
                             exit = slideOutVertically { it * 2 },
                         ) {
@@ -514,9 +521,10 @@ fun AppBarContainer(
                                 navigationItems = bottomNavItems,
                                 onClick = onNavItemSelected,
                                 onSearchClick = openSearch,
+                                showDestinations = anySelectedRoute && !useOldNavbar,
                                 // Only the visible navigation owns the search bounds key.
                                 sharedTransitionScope = this@SharedTransitionLayout
-                                    .takeIf { showMaterialNavbar },
+                                    .takeIf { showMaterialNavbar || showSearchButton },
                                 animatedVisibilityScope = this,
                             )
                         }
@@ -535,12 +543,10 @@ fun AppBarContainer(
                         }
                         // Sits above whichever bottom chrome is showing: the floating dock, or the
                         // selection bar while a selection is active.
-                        val selectionActive by mediaSelector.isSelectionActive
-                            .collectAsStateWithLifecycle()
                         val progressBottom by animateDpAsState(
                             targetValue = rememberBottomBarInset(paddingValues) + when {
                                 selectionActive -> FloatingProgressSelectionClearance
-                                showMaterialNavbar || showClassicNavbar ->
+                                showMaterialNavbar || showClassicNavbar || showSearchButton ->
                                     ComponentSize.NavigationBarHeight + Spacing.Medium * 2
                                 else -> Spacing.Medium
                             },
@@ -622,6 +628,7 @@ fun GalleryNavBar(
     navigationItems: List<NavigationItem>,
     onClick: (route: String) -> Unit,
     onSearchClick: (() -> Unit)? = null,
+    showDestinations: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) = GalleryNavigationBarContent(
@@ -630,6 +637,7 @@ fun GalleryNavBar(
     navigationItems = navigationItems,
     onClick = onClick,
     onSearchClick = onSearchClick,
+    showDestinations = showDestinations,
     sharedTransitionScope = sharedTransitionScope,
     animatedVisibilityScope = animatedVisibilityScope,
 )

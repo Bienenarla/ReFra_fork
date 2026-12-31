@@ -1693,9 +1693,9 @@
     <string name="help_tip_settings_search_title">Search settings</string>
     <string name="help_tip_settings_search_subtitle">Find any setting or help tip by name</string>
     <string name="help_tip_settings_search_p1_title">Find a setting fast</string>
-    <string name="help_tip_settings_search_p1_desc">Settings are grouped into pages, but you don't need to know which page holds an option. The search button at the top of the settings hub finds any setting or help tip by name and opens it.</string>
+    <string name="help_tip_settings_search_p1_desc">Settings are grouped into pages, but you don't need to know which page holds an option. The round search button in the settings hub finds any setting or help tip by name and opens it.</string>
     <string name="help_tip_settings_search_p1_s1">Open Settings</string>
-    <string name="help_tip_settings_search_p1_s2">Tap the search button at the top</string>
+    <string name="help_tip_settings_search_p1_s2">Tap the round search button</string>
     <string name="help_tip_settings_search_p1_s3">Type what you're looking for and tap a result</string>
     <string name="help_tip_ai_search_engines_title">Choose a search engine</string>
     <string name="help_tip_ai_search_engines_subtitle">CLIP or EmbeddingGemma 2 for smart search</string>

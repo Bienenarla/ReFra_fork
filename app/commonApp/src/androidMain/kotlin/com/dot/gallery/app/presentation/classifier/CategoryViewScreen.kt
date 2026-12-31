@@ -121,65 +121,64 @@ fun CategoryViewScreen(
     val scanProgress by categoriesViewModel.categoryWorkerProgress.collectAsStateWithLifecycle()
     val media = mediaState.value.media
     val dateRange = remember(media) { categoryDateRange(media) }
+    ProvideSearch(category?.name.orEmpty(), viewModel.mediaByCategoryId)
 
-    ProvideSearch(category?.name.orEmpty(), viewModel.mediaByCategoryId) {
-        CategoryViewContent(
-            state = CategoryViewState(
-                categoryId = categoryId,
-                categoryName = category?.name ?: "",
-                category = category,
-                cover = media.find { it.id == category?.coverMediaId } ?: media.firstOrNull(),
-                dateRange = dateRange,
-                isScanning = scan != null,
-                scanProgress = if (scan != null && scanProgress > 0f) scanProgress / 100f else null,
-            ),
-            actions = CategoryViewActions(
-                onInvalidCategory = { eventHandler.navigateUp() },
-                onLoadCategory = viewModel::setCategoryId,
-                onEditCategory = { id ->
-                    eventHandler.navigate(Screen.CategoryEditorScreen.edit(id))
-                },
-                onOpenMedia = { mediaId ->
-                    eventHandler.navigate(Screen.MediaViewScreen.idAndCategoryId(mediaId, categoryId))
-                },
-                onSearchClick = { eventHandler.navigate(Screen.SearchScreen()) },
-                onTogglePin = categoriesViewModel::toggleCategoryPinned,
-                onDeleteCategory = { id ->
-                    categoriesViewModel.deleteCategory(id)
-                    eventHandler.navigateUp()
-                },
-                onChangeThreshold = categoriesViewModel::updateCategoryThreshold,
-                onSetCover = categoriesViewModel::setCategoryCover,
-            ),
-            mediaState = mediaState,
-            metadataState = metadataState,
-            mediaViewerRoute = Screen.MediaViewScreen.route,
-            isScrolling = remember { mutableStateOf(false) },
-            lastCellIndex = rememberGridSize(),
-            lastMosaicCellIndex = rememberMosaicGridSize(),
-            selectionSheetContent = { allMedia, selectedMediaList ->
-                val selector = LocalMediaSelector.current
-                val scope = rememberCoroutineScope()
-                SelectionSheet(
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                    allMedia = allMedia,
-                    selectedMedia = selectedMediaList,
-                    extraBottomActions = {
-                        SelectionBarColumn(
-                            imageVector = Icons.Outlined.RemoveCircleOutline,
-                            title = categoryRemoveFromCategoryLabel()
-                        ) {
-                            val mediaIds = selectedMediaList.map { it.id }
-                            scope.launch {
-                                viewModel.removeSelectedFromCategory(mediaIds)
-                                selector.clearSelection()
-                            }
+    CategoryViewContent(
+        state = CategoryViewState(
+            categoryId = categoryId,
+            categoryName = category?.name ?: "",
+            category = category,
+            cover = media.find { it.id == category?.coverMediaId } ?: media.firstOrNull(),
+            dateRange = dateRange,
+            isScanning = scan != null,
+            scanProgress = if (scan != null && scanProgress > 0f) scanProgress / 100f else null,
+        ),
+        actions = CategoryViewActions(
+            onInvalidCategory = { eventHandler.navigateUp() },
+            onLoadCategory = viewModel::setCategoryId,
+            onEditCategory = { id ->
+                eventHandler.navigate(Screen.CategoryEditorScreen.edit(id))
+            },
+            onOpenMedia = { mediaId ->
+                eventHandler.navigate(Screen.MediaViewScreen.idAndCategoryId(mediaId, categoryId))
+            },
+            onSearchClick = { eventHandler.navigate(Screen.SearchScreen()) },
+            onTogglePin = categoriesViewModel::toggleCategoryPinned,
+            onDeleteCategory = { id ->
+                categoriesViewModel.deleteCategory(id)
+                eventHandler.navigateUp()
+            },
+            onChangeThreshold = categoriesViewModel::updateCategoryThreshold,
+            onSetCover = categoriesViewModel::setCategoryCover,
+        ),
+        mediaState = mediaState,
+        metadataState = metadataState,
+        mediaViewerRoute = Screen.MediaViewScreen.route,
+        isScrolling = remember { mutableStateOf(false) },
+        lastCellIndex = rememberGridSize(),
+        lastMosaicCellIndex = rememberMosaicGridSize(),
+        selectionSheetContent = { allMedia, selectedMediaList ->
+            val selector = LocalMediaSelector.current
+            val scope = rememberCoroutineScope()
+            SelectionSheet(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                allMedia = allMedia,
+                selectedMedia = selectedMediaList,
+                extraBottomActions = {
+                    SelectionBarColumn(
+                        imageVector = Icons.Outlined.RemoveCircleOutline,
+                        title = categoryRemoveFromCategoryLabel()
+                    ) {
+                        val mediaIds = selectedMediaList.map { it.id }
+                        scope.launch {
+                            viewModel.removeSelectedFromCategory(mediaIds)
+                            selector.clearSelection()
                         }
                     }
-                )
-            },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedContentScope = animatedContentScope
-        )
-    }
+                }
+            )
+        },
+        sharedTransitionScope = sharedTransitionScope,
+        animatedContentScope = animatedContentScope
+    )
 }

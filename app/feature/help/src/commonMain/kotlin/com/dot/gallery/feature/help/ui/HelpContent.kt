@@ -51,6 +51,7 @@ import com.dot.gallery.feature.help.generated.resources.help_title
 import com.dot.gallery.core.presentation.components.GalleryPageTopBar
 import com.dot.gallery.core.presentation.components.rememberScrolledUnderTopBar
 import com.dot.gallery.core.presentation.util.LocalHazeState
+import com.dot.gallery.ui.theme.GalleryChrome
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.lazy.rememberLazyListState
 
@@ -85,7 +86,7 @@ fun HelpContent(
                 start = padding.calculateStartPadding(LocalLayoutDirection.current),
                 end = padding.calculateEndPadding(LocalLayoutDirection.current),
                 top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 16.dp
+                bottom = padding.calculateBottomPadding() + 16.dp + GalleryChrome.DockClearance
             ),
         ) {
             // What's New Hero Card

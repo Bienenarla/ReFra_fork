@@ -18,15 +18,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigation.NavBackStackEntry
 import com.dot.gallery.app.presentation.settings.SettingsSearch
 import com.dot.gallery.core.LocalMediaLayer
 import com.dot.gallery.core.LocalMediaSelector
-import com.dot.gallery.core.LocalPageSearch
 import com.dot.gallery.core.MediaLayer
 import com.dot.gallery.core.MediaSelector
 import com.dot.gallery.core.MediaSelectorImpl
@@ -44,7 +45,7 @@ import java.util.UUID
 /*
  * Search is one overlay above every screen, not a destination of its own.
  *
- * - Give a screen its own search: wrap it in [ProvideSearch].
+ * - Give a screen its own search: call [ProvideSearch] in it.
  * - Open search from anywhere: navigate to `Screen.SearchScreen()`, or use [LocalSearchOverlay].
  * - Make something new searchable: add a `SearchSource` to the list in `SearchViewModel`.
  * - Add a search that does not show photos: add a [SearchKind] and its content in [SearchOverlay].
@@ -75,6 +76,26 @@ class SearchSession(
 class SearchOverlayController(private val currentEntryId: () -> String?) {
     var session by mutableStateOf<SearchSession?>(null)
         private set
+
+    /** The searches of the screens that have their own, by back stack entry. */
+    private val ownSearches = mutableStateMapOf<String, () -> Unit>()
+
+    /** Whether the screen of the back stack entry [entryId] has a search of its own. */
+    fun hasOwnSearch(entryId: String?): Boolean = entryId in ownSearches
+
+    fun setOwnSearch(entryId: String, open: (() -> Unit)?) {
+        if (open != null) ownSearches[entryId] = open else ownSearches.remove(entryId)
+    }
+
+    /** Opens what the search button is for: the current screen's own search, else settings or all photos. */
+    fun open(inSettings: Boolean) {
+        val ownSearch = currentEntryId()?.let { ownSearches[it] }
+        when {
+            ownSearch != null -> ownSearch()
+            inSettings -> openSettings()
+            else -> openPhotos()
+        }
+    }
 
     /** The search to show while the back stack entry [entryId] is on screen. */
     fun sessionOn(entryId: String?): SearchSession? = session?.takeIf { it.entryId == entryId }
@@ -109,16 +130,23 @@ class SearchOverlayController(private val currentEntryId: () -> String?) {
 val LocalSearchOverlay = staticCompositionLocalOf<SearchOverlayController?> { null }
 
 /**
- * Gives a screen its own search over [media]: its top bar gets a Search button, and results come
- * only from these photos until the user removes the "Only in [label]" chip.
+ * Gives the calling screen its own search over [media]: the round search button stays on it, and
+ * results come only from these photos until the user removes the "Only in [label]" chip.
  */
 @Composable
-fun ProvideSearch(label: String, media: Flow<MediaState<UriMedia>>, content: @Composable () -> Unit) {
-    val overlay = LocalSearchOverlay.current
-    val open = remember(overlay, label, media) {
-        overlay?.let { { it.openPhotos(SearchScope(label, media)) } }
+fun ProvideSearch(label: String, media: Flow<MediaState<UriMedia>>) =
+    ProvideSearch(label, media) { it.openPhotos(SearchScope(label, media)) }
+
+/** Gives the calling screen its own search, which [open] starts; it is updated when [keys] change. */
+@Composable
+fun ProvideSearch(vararg keys: Any?, open: (SearchOverlayController) -> Unit) {
+    val overlay = LocalSearchOverlay.current ?: return
+    // Screens drawn as a pane beside another one are not destinations and leave the button to that one.
+    val entryId = (LocalViewModelStoreOwner.current as? NavBackStackEntry)?.id ?: return
+    DisposableEffect(overlay, entryId, *keys) {
+        overlay.setOwnSearch(entryId) { open(overlay) }
+        onDispose { overlay.setOwnSearch(entryId, null) }
     }
-    CompositionLocalProvider(LocalPageSearch provides open, content = content)
 }
 
 /** Draws the [session]'s search over everything below it, and nothing while it is null. */

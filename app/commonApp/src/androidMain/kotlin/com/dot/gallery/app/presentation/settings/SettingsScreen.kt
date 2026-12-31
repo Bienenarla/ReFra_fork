@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import org.jetbrains.compose.resources.stringResource
 import com.dot.gallery.cloud.core.ProviderType
-import com.dot.gallery.app.presentation.search.LocalSearchOverlay
+import com.dot.gallery.app.presentation.search.ProvideSearch
 import com.dot.gallery.core.LocalEventHandler
 import com.dot.gallery.core.Settings
 import com.dot.gallery.core.navigate
@@ -52,7 +52,7 @@ fun SettingsScreen() {
     SupportSheet(state = supportState)
 
     val eventHandler = LocalEventHandler.current
-    val searchOverlay = LocalSearchOverlay.current
+    ProvideSearch { it.openSettings() }
     val hasCloudProviders = remember { ProviderType.hasAnyRemoteProvider() }
 
     val appLogoAlias by rememberAppLogoAlias()
@@ -90,7 +90,6 @@ fun SettingsScreen() {
             onDismissBanner = { bannerDismissed = true },
             onRestoreBanner = { bannerDismissed = false },
             onShowSupport = { scope.launch { supportState.show() } },
-            onSearch = { searchOverlay?.openSettings() },
             onDeveloperUnlocked = {
                 developerMode = true
                 Toast.makeText(context, unlockedMessage, Toast.LENGTH_LONG).show()

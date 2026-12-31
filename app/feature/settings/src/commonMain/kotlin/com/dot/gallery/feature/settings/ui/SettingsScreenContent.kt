@@ -6,6 +6,8 @@
 package com.dot.gallery.feature.settings.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -21,7 +23,6 @@ import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.runtime.Composable
@@ -29,8 +30,8 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Modifier
 import com.dot.gallery.core.Position
-import com.dot.gallery.core.presentation.components.GalleryPageTopBarAction
 import com.dot.gallery.core.SettingsEntity
 import com.dot.gallery.core.ui.components.BaseSettingsScreen
 import com.dot.gallery.core.ui.components.CustomCircleIcon
@@ -39,6 +40,7 @@ import com.dot.gallery.core.ui.components.SettingsAppHeader
 import com.dot.gallery.core.ui.components.SettingsAppHeaderCompact
 import com.dot.gallery.core.ui.components.SettingsItem
 import com.dot.gallery.core.ui.components.rememberPreference
+import com.dot.gallery.ui.theme.GalleryChrome
 import org.jetbrains.compose.resources.stringResource
 import com.dot.gallery.feature.settings.generated.resources.Res
 import com.dot.gallery.feature.settings.generated.resources.ai_category
@@ -62,7 +64,6 @@ import com.dot.gallery.feature.settings.generated.resources.settings_gestures_su
 import com.dot.gallery.feature.settings.generated.resources.settings_media_viewer
 import com.dot.gallery.feature.settings.generated.resources.settings_media_viewer_summary
 import com.dot.gallery.feature.settings.generated.resources.settings_root_footnote
-import com.dot.gallery.feature.settings.generated.resources.settings_search
 import com.dot.gallery.feature.settings.generated.resources.settings_security
 import com.dot.gallery.feature.settings.generated.resources.settings_security_summary
 import com.dot.gallery.feature.settings.generated.resources.settings_timeline_albums
@@ -197,13 +198,6 @@ fun SettingsScreenContent(
 
     BaseSettingsScreen(
         title = stringResource(Res.string.settings_title),
-        actions = {
-            GalleryPageTopBarAction(
-                icon = Icons.Outlined.Search,
-                contentDescription = stringResource(Res.string.settings_search),
-                onClick = actions.onSearch,
-            )
-        },
         topContent = if (!state.bannerDismissed) {
             {
                 SettingsAppHeader(
@@ -229,6 +223,7 @@ fun SettingsScreenContent(
                         onDeveloperUnlocked = actions.onDeveloperUnlocked,
                     )
                 }
+                Spacer(Modifier.height(GalleryChrome.DockClearance))
             }
         },
         settingsList = settingsList,

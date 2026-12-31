@@ -55,9 +55,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import com.dot.gallery.ui.theme.GalleryChrome
 import com.dot.gallery.ui.theme.Spacing
-import androidx.compose.material.icons.outlined.Search
-import com.dot.gallery.core.LocalPageSearch
-import com.dot.gallery.core.ui.generated.resources.search
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.graphics.isSpecified
 
@@ -67,7 +64,7 @@ import androidx.compose.ui.graphics.isSpecified
  * [GalleryPageTopBarAction]. At rest it paints the page colour so content scrolling underneath
  * stays hidden. With a [hazeState] and [scrolled] set, it turns into the transparent blur bar:
  * a progressive blur over the content plus a fade tint, and its round buttons take the
- * `glass/chrome` tint. A page with its own search ([LocalPageSearch]) gets a Search button here.
+ * `glass/chrome` tint.
  */
 @Composable
 fun GalleryPageTopBar(
@@ -158,20 +155,12 @@ fun GalleryPageTopBar(
                     Box(modifier = Modifier.align(Alignment.CenterVertically)) { titleTrailing() }
                 }
             }
-            val openSearch = LocalPageSearch.current
-            if (actions != null || openSearch != null) {
+            if (actions != null) {
                 GallerySegmentedActionGroup(
                     surfaceModifier = Modifier.background(chromeColor),
                     segmentSize = GalleryChrome.ToolbarButtonSize,
                 ) {
-                    if (openSearch != null) {
-                        GalleryPageTopBarAction(
-                            icon = Icons.Outlined.Search,
-                            contentDescription = stringResource(Res.string.search),
-                            onClick = openSearch,
-                        )
-                    }
-                    actions?.invoke(ActionGroupRowScope)
+                    ActionGroupRowScope.actions()
                 }
             }
         }

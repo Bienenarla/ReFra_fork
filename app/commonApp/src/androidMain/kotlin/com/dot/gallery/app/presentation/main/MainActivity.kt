@@ -360,11 +360,9 @@ class MainActivity : AppCompatActivity() {
                                                 mediaViewerOverlayController.route != null ||
                                                 mediaViewerOverlayController.retainedRoute != null,
                                             searchOpen = searchSession != null,
+                                            screenHasSearch = searchOverlay.hasOwnSearch(navBackStackEntry?.id),
                                             mediaSelector = searchSession?.selector ?: mediaSelector,
-                                            onOpenSearch = { inSettings ->
-                                                if (inSettings) searchOverlay.openSettings()
-                                                else searchOverlay.openPhotos()
-                                            },
+                                            onOpenSearch = searchOverlay::open,
                                             onCloseSearch = searchOverlay::close,
                                             searchContent = { sharedTransitionScope ->
                                                 SearchOverlay(

@@ -14,6 +14,8 @@ object GalleryChrome {
     val ToolbarCornerRadius = 28.dp
     val DockMaxWidth = 336.dp
     val DockGap = 16.dp
+    // Kept free below the last row of a list the search button floats over.
+    val DockClearance = 80.dp
     val DockIndicatorWidth = 52.dp
     val DockIndicatorHeight = 32.dp
     val IndicatorCornerRadius = 12.dp
