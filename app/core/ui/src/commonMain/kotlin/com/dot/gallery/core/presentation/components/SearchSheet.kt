@@ -39,10 +39,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.dot.gallery.core.presentation.util.LocalHazeState
 import com.dot.gallery.ui.theme.Spacing
 import dev.chrisbanes.haze.HazeInput
@@ -58,9 +66,12 @@ import dev.chrisbanes.haze.rememberHazeState
  * It is built like the viewer's details panel, with one blur for the whole sheet and only a
  * translucent tint ([GalleryGlass.island][com.dot.gallery.ui.theme.GalleryGlass.island]) for what
  * lies on it. The [field] sits at the bottom, where the search button was, and rides on the
- * keyboard. The [content] ends at it: lists use [SearchSheetList], while a photo grid may fill the
- * sheet and scroll behind the field with the padding it is given, which leaves the keyboard out so
- * that opening it never lays the photos out again.
+ * keyboard. The window must not be panned for the keyboard as well, or the field moves twice.
+ *
+ * The [content] fills the sheet and keeps the padding it is given free at rest. What scrolls into
+ * that padding dissolves, under the status bar and behind the field, instead of being cut off.
+ * Lists use [SearchSheetList]; a photo grid takes the padding as it is, which leaves the keyboard
+ * out so that opening it never lays the photos out again.
  *
  * The screen to blur is the source of the surrounding [LocalHazeState]; inside the sheet the local
  * holds a state of its own, for the islands the content scrolls behind.
@@ -68,6 +79,7 @@ import dev.chrisbanes.haze.rememberHazeState
  * @param onBack called for the back gesture.
  * @param onDismiss called for a tap on the free area above the content.
  * @param showField false while something else needs the bottom edge, such as the selection bar.
+ * @param overlay drawn over the whole sheet and never dissolved, such as that selection bar.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -77,6 +89,7 @@ fun SearchSheet(
     field: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     showField: Boolean = true,
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.(contentPadding: PaddingValues) -> Unit,
 ) {
     // Before the content, so its own back handling goes first.
@@ -118,16 +131,20 @@ fun SearchSheet(
                     }
                 },
             ) { padding ->
+                val contentPadding = PaddingValues(
+                    top = padding.calculateTopPadding() + Spacing.Small,
+                    bottom = padding.calculateBottomPadding(),
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(edges.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-                        .consumeWindowInsets(WindowInsets.navigationBars),
+                        .windowInsetsPadding(edges.only(WindowInsetsSides.Horizontal))
+                        .consumeWindowInsets(WindowInsets.navigationBars)
+                        .dissolvingEnds(contentPadding, keyboard),
                     contentAlignment = Alignment.BottomCenter,
-                ) {
-                    content(PaddingValues(bottom = padding.calculateBottomPadding()))
-                }
+                ) { content(contentPadding) }
             }
+            overlay()
         }
     }
 }
@@ -147,12 +164,39 @@ fun SearchSheetList(
             // Taps between the rows belong to the list and do not dismiss the sheet.
             .pointerInput(Unit) { detectTapGestures { } },
         contentPadding = PaddingValues(
-            top = Spacing.Small,
+            top = contentPadding.calculateTopPadding(),
             bottom = Spacing.Small + contentPadding.calculateBottomPadding(),
         ),
         content = content,
     )
 }
+
+/** Fades the content out to both edges within its [padding]; the lower end follows the [keyboard]. */
+private fun Modifier.dissolvingEnds(padding: PaddingValues, keyboard: WindowInsets): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val top = padding.calculateTopPadding().toPx()
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = top),
+            size = Size(size.width, top),
+            blendMode = BlendMode.DstIn,
+        )
+        val bottom = padding.calculateBottomPadding().toPx() + keyboard.getBottom(this)
+        val fieldTop = size.height - bottom
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startY = fieldTop,
+                endY = fieldTop + DissolveHeight.toPx(),
+            ),
+            topLeft = Offset(0f, fieldTop),
+            size = Size(size.width, bottom),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+
+private val DissolveHeight = 56.dp
 
 /** An island on a [SearchSheet] that content scrolls behind, such as the field. */
 @Composable

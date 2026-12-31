@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -236,6 +235,14 @@ fun SearchContent(
         onBack = onBack,
         onDismiss = actions.onBack,
         showField = !isSelectionActive,
+        overlay = {
+            val selectedMedia = LocalMediaSelector.current.selectedMedia.collectAsStateWithLifecycle()
+            val selectedMediaList by selectedMedia(
+                media = searchResults.results.media,
+                selectedSet = selectedMedia
+            )
+            selectionSheetContent(searchResults.results, selectedMediaList)
+        },
         field = {
             SearchSheetField(
                 query = query,
@@ -365,14 +372,6 @@ fun SearchContent(
                 }
             }
         }
-        val selector = LocalMediaSelector.current
-        val selectedMedia = selector.selectedMedia.collectAsStateWithLifecycle()
-        val selectedMediaList by selectedMedia(
-            media = searchResults.results.media,
-            selectedSet = selectedMedia
-        )
-        selectionSheetContent(searchResults.results, selectedMediaList)
-
         // Image search picker bottom sheet
         if (showPickerSheet) {
             ImageSearchPickerSheet(
@@ -927,7 +926,9 @@ private fun SearchResults(
                 mediaState.value.headers
             }
             val mosaicBottom = selectionAwareBottomPadding(contentPadding.calculateBottomPadding() + 128.dp)
-            val mosaicPaddingValues = remember(mosaicBottom) { PaddingValues(bottom = mosaicBottom) }
+            val mosaicPaddingValues = remember(contentPadding, mosaicBottom) {
+                PaddingValues(top = contentPadding.calculateTopPadding(), bottom = mosaicBottom)
+            }
             val scrub = rememberTimelineScrubState()
             MosaicPinchZoomLayout(
                 state = mosaicPinchState,
@@ -999,7 +1000,11 @@ private fun SearchResults(
                     stickyHeaderTopOffset = contentPadding.calculateTopPadding(),
                     hasToolbarOffset = false,
                     paddingValues = selectionAwareBottomPadding(contentPadding.calculateBottomPadding() + 128.dp)
-                        .let { bottom -> remember(bottom) { PaddingValues(bottom = bottom) } },
+                        .let { bottom ->
+                            remember(contentPadding, bottom) {
+                                PaddingValues(top = contentPadding.calculateTopPadding(), bottom = bottom)
+                            }
+                        },
                     canScroll = canScroll,
                     allowHeaders = !useRelevanceOrder,
 
